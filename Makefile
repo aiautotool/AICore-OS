@@ -1,7 +1,7 @@
 CC = gcc
 LD = ld
 OBJCOPY = objcopy
-INCLUDES = -Iarch -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
+INCLUDES = -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
 CFLAGS = $(INCLUDES) -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables
 .PHONY: all test run clean train
 all: build/aicore.img
@@ -13,13 +13,13 @@ build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
 build/entry.o: arch/x86_64/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: kernel/main.c ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
+build/kernel.o: kernel/main.c kernel/memory/pmm.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/qwen.o: ai/transformer/qwen.c ai/transformer/qwen.h ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/rest.o: services/http/rest.c services/http/rest.h | build
+build/rest.o: services/http/rest.c kernel/memory/pmm.h services/http/rest.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/pool.o: kernel/scheduler/pool.c kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -29,8 +29,10 @@ build/ap.o: arch/x86_64/ap.S | build
 	$(CC) -m64 -c $< -o $@
 build/tokenizer.o: ai/tokenizer/tokenizer.c ai/tokenizer/tokenizer.h services/http/rest.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o arch/x86_64/link.ld
-	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o
+build/pmm.o: kernel/memory/pmm.c kernel/memory/pmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o arch/x86_64/link.ld
+	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin
@@ -88,3 +90,8 @@ smp-bench: | build
 chat-test: all
 	$(CC) -O2 -Wall -Wextra tests/native_rest_test.c -o build/native_rest_test
 	python3 tests/chat_test.py
+
+.PHONY: pmm-test
+pmm-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/memory kernel/memory/pmm.c tests/pmm_test.c -o build/pmm-test
+	./build/pmm-test

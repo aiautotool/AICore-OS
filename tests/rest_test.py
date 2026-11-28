@@ -18,6 +18,8 @@ try:
             r=c.getresponse(); data=json.loads(r.read());assert r.status==expected,(path,r.status,data);print(f'{method} {path} -> {r.status} {json.dumps(data)}');return data
         finally:c.close()
     assert request('GET','/health')['qwen_loaded'] is True
+    m=request('GET','/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m
+    print('PASS native PMM metrics',m)
     assert len(request('GET','/v1/models')['data'])==2
     assert request('POST','/v1/completions',{'model':'aicore-tiny','prompt':'ai','max_tokens':4})['choices'][0]['text']=='runs on cpu'
     assert request('POST','/v1/token-completions',{'tokens':[3,7],'max_tokens':4})['tokens']==[17]*4
@@ -28,6 +30,6 @@ try:
     request('GET','/missing',None,404)
     request('PUT','/health',None,405)
     assert request('GET','/health')['status']=='ok'
-    print('PASS: 11 independent TCP/HTTP requests, native guest API and model inference')
+    print('PASS: 12 independent TCP/HTTP requests, native guest API and model inference')
 finally:
     p.terminate();p.wait(timeout=5)

@@ -30,7 +30,7 @@ def wait(target,timeout=45):
     i=pending.index(target)+len(target);pending=pending[i:]
 def send(line):p.stdin.write((line+'\r').encode());p.stdin.flush()
 try:
-    wait('Reference logits: PASS');wait('Q8 selftest: PASS');wait('Qwen architecture fixture: PASS');wait(f'AI workers: {cores}');wait('AI worker matrix selftest: PASS');wait('ai> ')
+    wait('Reference logits: PASS');wait('Q8 selftest: PASS');wait('Qwen architecture fixture: PASS');wait(f'AI workers: {cores}');wait('AI worker matrix selftest: PASS');wait('PMM selftest: PASS');wait('ai> ')
     def api(method,path,payload=None,status=200):
         c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
         try:

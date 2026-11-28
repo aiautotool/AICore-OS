@@ -1,3 +1,9 @@
-# Physical/virtual allocators and memory maps
+# Physical memory manager (PMM) preview
 
-Reserved for the next implementation stage. No standalone implementation exists in this directory yet. Existing behavior, if any, remains in the current kernel or AI modules.
+Implemented in `pmm.c` and `pmm.h` (freestanding C). It owns disjoint, page-aligned physical extents in the current identity-mapped RAM window. The firmware usable ranges are merged, then overlapping reserved/non-usable ranges removed. Allocation uses first-fit contiguous 4 KiB pages; free requires the exact base and count, merges adjacent free extents, and rejects double/partial/foreign frees. 128 descriptors, fixed metadata (~3 KiB), BSP-owned only; fail safely on capacity or contiguous-memory exhaustion. No heap, virtual memory allocator, per-page protection or general scheduler yet.
+
+x86: BIOS E820, only RAM from 1 MiB to the current 1 GiB identity-map ceiling. ARM64: current QEMU virt 1 GiB RAM contract at 0x40000000; no FDT discovery yet. RAM above the mapping ceiling is not managed. Conservatively reserve all boot memory below the existing model base, then pin the validated model+tokenizer handoff; the Qwen workspace, KV-cache and logits use allocated contiguous pages. `qload` releases the previous workspace before allocating a new one; it does not unpin model weights. No allocator callers from interrupt handlers or APs. This is not bare-metal hardware acceptance.
+
+`mem` in console or `GET /system/memory` exposes `pmm_ready`, `page_size`, `usable_bytes`, `reserved_bytes`, `allocated_bytes`, `free_bytes`. Usable means firmware-approved RAM inside the managed window before kernel reservations; reserved means the portion of that usable RAM pinned by AICore; allocated means live PMM allocations; free means the remainder. These are not whole-device RAM statistics.
+
+`make pmm-test` tests overlap, clipping, unaligned reservations, exhaustion, exact free, 20,000 randomized operations and descriptor limits. The existing x86 harness and VM tests and ARM VM tests exercise actual kernel initialization/model allocation. CI uses synthetic models by default. Physical-machine boot, arbitrary RAM sizes on ARM, real Qwen3 acceptance and larger memory maps remain pending.

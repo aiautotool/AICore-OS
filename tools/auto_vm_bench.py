@@ -26,6 +26,25 @@ def request(port,path,body=None,timeout=600):
         if r.status!=200:raise RuntimeError(f'{path}: {r.status} {b}')
         return b,a,t
     finally:c.close()
+def request_sse(port,body,timeout):
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=timeout)
+    try:
+        start=time.monotonic();c.request('POST','/v1/chat/completions',json.dumps(dict(body,stream=True)),{'Content-Type':'application/json','Connection':'close'})
+        r=c.getresponse();assert r.status==200 and r.chunked and r.getheader('Content-Type').startswith('text/event-stream')
+        fragments=[];first=None;finish=None;role=False
+        while True:
+            line=r.readline();assert line.startswith(b'data: ') and r.readline()==b'\n',line
+            if line.strip()==b'data: [DONE]':break
+            event=json.loads(line[6:]);assert 'error' not in event,event
+            choice=event['choices'][0];delta=choice['delta']
+            if delta.get('role')=='assistant':role=True
+            if delta.get('content'):
+                if first is None:first=time.monotonic()-start
+                fragments.append(delta['content'])
+            if choice['finish_reason'] is not None:finish=choice['finish_reason']
+        assert r.read()==b'' and role and finish in ('stop','length')
+        return {'text':''.join(fragments),'finish_reason':finish,'ttft_text_wall_seconds':first,'wall_seconds':time.monotonic()-start,'content_events':len(fragments)}
+    finally:c.close()
 def calibrate(port):
     rates=[];uncert=[]
     for _ in range(3):
@@ -78,6 +97,10 @@ def vm_case(qemu,args,n,ids,tok):
             expected=tok.decode(expected_ids,skip_special_tokens=True)
             if chat['usage']['prompt_tokens']!=len(ids) or chat['choices'][0]['message']['content']!=expected:raise RuntimeError(f'Native text chat differs from token endpoint: {chat!r}, expected {expected!r}')
             result['native_chat']=chat
+            stream=request_sse(port,{'model':'qwen3:0.6b','messages':[{'role':'user','content':args.prompt}],'max_tokens':args.tokens,'temperature':0},args.timeout)
+            if stream['text']!=chat['choices'][0]['message']['content'] or stream['finish_reason']!=chat['choices'][0]['finish_reason']:raise RuntimeError(f'SSE differs from non-stream chat: {stream!r}')
+            result['native_stream']=stream
+            print('PASS real guest SSE equals non-stream chat',flush=True)
             if hz:result.update(prefill_tok_s_median=statistics.median(x['prefill_tok_s'] for x in samples),decode_tok_s_median=statistics.median(x['decode_tok_s'] for x in samples) if args.tokens>1 else None)
             return result
         finally:

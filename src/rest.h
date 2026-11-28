@@ -17,5 +17,7 @@ int rest_tiny(const char *prompt,unsigned max,char *out,size_t cap);
 int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out);
 unsigned rest_qwen_context(void);
 int rest_chat_ready(void);
+typedef void (*RestChatEmit)(const char *text); /* NULL text = begin response */
+int rest_chat_stream(const char *prompt,unsigned max,RestChatEmit emit,unsigned *input,unsigned *output,int *stop);
 int rest_chat(const char *prompt,unsigned max,char *out,size_t cap,unsigned *input,unsigned *output,int *stop);
 #endif

@@ -19,7 +19,7 @@ build/q8.o: src/q8.c src/q8.h | build
 build/qwen.o: src/qwen.c src/qwen.h src/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/rest.o: src/rest.c src/rest.h | build
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/pool.o: src/pool.c src/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/smp.o: src/smp.c src/smp.h src/pool.h | build

@@ -9,6 +9,16 @@ lib=C.CDLL(str((B/'libtok.so').resolve()));P=C.c_void_p;U=C.c_uint
 for name,args in [('tok_open',[P,P,C.c_size_t]),('tok_encode',[P,C.c_char_p,P,U]),('tok_chat',[P,C.c_char_p,P,U]),('tok_decode',[P,P,U,P,U])]:
     f=getattr(lib,name);f.argtypes=args;f.restype=C.c_int
 
+class Decoder(C.Structure):
+    _fields_=[('pending',C.c_ubyte*4),('n',U)]
+lib.tok_decode_part.argtypes=[P,P,U,C.c_int,P,U];lib.tok_decode_part.restype=C.c_int
+def stream_decode(t,seq):
+    d=Decoder();out=[]
+    for x,final in [(x,0) for x in seq]+[(0,1)]:
+        b=C.create_string_buffer(8192);n=lib.tok_decode_part(t,C.byref(d),x,final,b,len(b));assert n>=0
+        out.append(b.value.decode('utf-8'))
+    return out
+
 def load(path):
     raw=Path(path).read_bytes();buf=C.create_string_buffer(raw);t=C.create_string_buffer(128);assert not lib.tok_open(t,buf,31);assert lib.tok_open(t,buf,len(raw));return t,buf
 
@@ -39,4 +49,9 @@ else:
         a=ids(t,s,True);assert a[0]==262 and a.count(262)==2 and a.count(263)==1 and 265 in a and 266 in a
     out=(U*10)();assert lib.tok_encode(t,b'\xff',out,10)<0;assert lib.tok_encode(t,b'abc abc',out,1)<0
     assert decode(t,[0,0xf0])=='\ufffd\ufffd'
+    for seq in ([0xe1,0xba,0xbf],[0xf0,0x9f,0x98,0x80],[0xf0,65,66],[0,0xe2,0x82],[0xc0,0xaf],[0xe1,263,0xba,0xbf]):
+        assert ''.join(stream_decode(t,seq))==decode(t,seq),seq
+    assert stream_decode(t,[0xe1,0xba,0xbf])==['','','ế','']
+    assert stream_decode(t,[0xf0,0x9f,0x98,0x80])==['','','','😀','']
+    print('PASS incremental UTF-8: split Vietnamese, emoji, malformed bytes, stop tokens and final flush')
     print('PASS synthetic BPE ranks, pre-token boundaries, Vietnamese/Chinese/emoji byte roundtrip, chat template, invalid UTF-8 and capacity checks')

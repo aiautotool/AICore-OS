@@ -1,4 +1,5 @@
 #include "tokenizer.h"
+#include "rest.h"
 /* ATK1: 8 u32 header, byte IDs, offsets, sorted (left,right,rank,result),
    Unicode class ranges (start,end,class), raw byte vocabulary. Little endian. */
 #define MAGIC 0x314b5441u
@@ -40,4 +41,4 @@ int tok_chat(const Tok*t,const char*s,unsigned*out,unsigned cap){if(!t->h||cap<3
  /* Think tags are added tokens in official Qwen3. Packed as ordinary special IDs in offsets; find literal tags through vocab bytes. */
  const char*tags[]={"<think>","</think>"};for(unsigned k=0;k<2;k++){unsigned id=0;for(;id<t->h[2];id++){unsigned a=t->offset[id],b=t->offset[id+1],i=0;while(a+i<b&&tags[k][i]&&t->data[a+i]==(unsigned char)tags[k][i])i++;if(a+i==b&&!tags[k][i])break;}if(id==t->h[2]||w==cap)return -1;out[w++]=id;if(!append(t,"\n\n",out,cap,&w))return -1;}return (int)w;}
 int tok_stop(const Tok*t,unsigned id){return t->h&&(id==t->h[6]||id==t->h[7]);}
-int tok_decode(const Tok*t,const unsigned*ids,unsigned n,char*out,unsigned cap){if(!t->h||!cap)return -1;unsigned char raw[8192];unsigned w=0;for(unsigned i=0;i<n;i++){unsigned id=ids[i];if(id>=t->h[2])return -1;if(tok_stop(t,id)||id==t->h[5])continue;for(unsigned j=t->offset[id];j<t->offset[id+1];j++){if(w==sizeof raw)return -1;raw[w++]=t->data[j];}}unsigned p=0;for(unsigned i=0;i<w;){unsigned v,k=cp(raw+i,w-i,&v);if(!k||!v){if(p+3>=cap)return -1;out[p++]=(char)0xef;out[p++]=(char)0xbf;out[p++]=(char)0xbd;i++;}else{if(p+k>=cap)return -1;while(k--)out[p++]=raw[i++];}}out[p]=0;return (int)p;}
+int tok_decode(const Tok*t,const unsigned*ids,unsigned n,char*out,unsigned cap){if(!t->h||!cap)return -1;static unsigned char raw[REST_CHAT_TEXT_CAP];unsigned w=0;for(unsigned i=0;i<n;i++){unsigned id=ids[i];if(id>=t->h[2])return -1;if(tok_stop(t,id)||id==t->h[5])continue;for(unsigned j=t->offset[id];j<t->offset[id+1];j++){if(w==sizeof raw)return -1;raw[w++]=t->data[j];}}unsigned p=0;for(unsigned i=0;i<w;){unsigned v,k=cp(raw+i,w-i,&v);if(!k||!v){if(p+3>=cap)return -1;out[p++]=(char)0xef;out[p++]=(char)0xbf;out[p++]=(char)0xbd;i++;}else{if(p+k>=cap)return -1;while(k--)out[p++]=raw[i++];}}out[p]=0;return (int)p;}

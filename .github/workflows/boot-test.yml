@@ -13,7 +13,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 gcc binutils make python3-numpy
       - name: Build and validate host reference
-        run: make all qwen-test rest-test chat-test
+        run: make all qwen-test
+      - name: Run low-address kernel harness (ephemeral runner only)
+        run: |
+          set -eu
+          original=$(sysctl -n vm.mmap_min_addr)
+          trap 'sudo sysctl -w vm.mmap_min_addr="$original"' EXIT
+          sudo sysctl -w vm.mmap_min_addr=16384
+          make rest-test chat-test
       - name: Real BIOS boot via QEMU TCG
         run: |
           set -o pipefail

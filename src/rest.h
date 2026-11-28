@@ -2,6 +2,9 @@
 #define REST_H
 #include <stddef.h>
 #include <stdint.h>
+#define REST_CHAT_MAX_TOKENS 512u
+#define REST_CHAT_TEXT_CAP 32768u
+extern char rest_chat_text[REST_CHAT_TEXT_CAP];
 unsigned rest_workers(void);
 uint64_t rest_ticks(void);
 uint64_t rest_prefill(void);

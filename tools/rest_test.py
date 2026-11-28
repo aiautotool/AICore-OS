@@ -9,7 +9,7 @@ try:
     while True:
         line=p.stdout.readline();print(line.rstrip());
         if not line:raise RuntimeError('kernel exited')
-        if 'AQW model ready; direct RAM, context 512' in line:print('PASS auto-load at boot entry')
+        if 'AQW model ready; direct RAM, context 1024' in line:print('PASS auto-load at boot entry')
         if 'AQW model ready; direct RAM, context 8' in line:break
     def request(method,path,payload=None,expected=200):
         c=http.client.HTTPConnection('127.0.0.1',port,timeout=5)

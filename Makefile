@@ -26,7 +26,7 @@ build/smp.o: src/smp.c src/smp.h src/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/ap.o: src/ap.S | build
 	$(CC) -m64 -c $< -o $@
-build/tokenizer.o: src/tokenizer.c src/tokenizer.h | build
+build/tokenizer.o: src/tokenizer.c src/tokenizer.h src/rest.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o src/link.ld
 	$(LD) -m elf_x86_64 -T src/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o

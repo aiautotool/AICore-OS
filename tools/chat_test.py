@@ -32,6 +32,11 @@ try:
     assert req('GET','/health')['chat_ready'] is True
     for msg in ['AI là gì?','中文😀','a\n\t"b"']:
         data=req('POST','/v1/chat/completions',{'model':'qwen3:0.6b','messages':[{'role':'user','content':msg}],'max_tokens':4,'stream':False,'temperature':0.0});assert data['choices'][0]['message']['content']=='AAAA',data;assert data['usage']['completion_tokens']==4;print('PASS native text chat:',repr(msg),data['choices'][0]['message']['content'])
+    h=req('GET','/health');assert h['context_window']==1024 and h['max_output_tokens']==512,h
+    for count in (65,256,512):
+        data=req('POST','/v1/chat/completions',{'messages':[{'role':'user','content':'abc'}],'max_tokens':count});assert data['choices'][0]['message']['content']=='A'*count and data['usage']['completion_tokens']==count,data;print('PASS extended native chat:',count)
+    req('POST','/v1/chat/completions',{'messages':[{'role':'user','content':'abc'}],'max_tokens':513},400)
+    req('POST','/v1/token-completions',{'tokens':[3],'max_tokens':65},400)
     req('POST','/v1/chat/completions',{'messages':[{'role':'user','content':'abc'},{'role':'assistant','content':'a'}]},400)
     req('POST','/v1/chat/completions',{'messages':[{'role':'user','content':'abc'}],'stream':True},400)
     print('PASS kernel chat integration (synthetic weights, simulated UART; not real Qwen or BIOS boot)')

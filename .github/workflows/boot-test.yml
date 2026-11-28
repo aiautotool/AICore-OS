@@ -14,6 +14,8 @@ jobs:
           sudo apt-get install -y qemu-system-x86 gcc binutils make clang lld python3-numpy
       - name: Build and validate host reference
         run: make all qwen-test pmm-test vmm-test platform-test uefi
+      - name: macOS controller mock-QMP lifecycle
+        run: bash -n aicore.sh && python3 tests/mac_control_test.py
       - name: Run low-address kernel harness (ephemeral runner only)
         run: |
           set -eu

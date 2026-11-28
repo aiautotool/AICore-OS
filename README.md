@@ -68,3 +68,7 @@ python tests/smp_model_test.py
 ```
 
 GitHub Actions workflow: `.github/workflows/qwen3-vm-acceptance.yml`. Run manually on a repository containing this code. TCG default verifies functionality only; KVM requires accessible `/dev/kvm`. Workflow is prepared, not executed remotely. Source docs in `docs/v03/` describe old versions only.
+
+### macOS one-command control
+
+See [RUN-MAC.md](RUN-MAC.md) for `./aicore.sh setup`, `rebuild`, `start`, `stop`, `status`, `health`, `logs` and `open` on Apple Silicon.

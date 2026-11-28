@@ -9,3 +9,6 @@ __pycache__/
 *.gguf
 *.safetensors
 /models/
+
+/.venv-arm/
+/.aicore-mac/

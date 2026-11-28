@@ -1,0 +1,22 @@
+services:
+  aicore:
+    build: .
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      AICORE_ACCEL: tcg
+      AICORE_CORES: 1
+    volumes:
+      - aicore-build:/app/build
+      - aicore-models:/app/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5))['qwen_loaded'] is True"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+volumes:
+  aicore-build:
+  aicore-models:

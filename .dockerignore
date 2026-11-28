@@ -1,0 +1,6 @@
+.git
+build
+models
+.venv
+__pycache__
+*.pyc

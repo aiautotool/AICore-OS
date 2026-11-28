@@ -42,6 +42,12 @@ The launcher builds the kernel, downloads official `Qwen/Qwen3-0.6B` (fixed comm
 
 Results: `build/qwen3-vm-report.json`, `build/qwen3-vm-*.log`, `build/qwen3-reference.json`. KVM TSC calibrated against host monotonic clock; prefill rate = input IDs / prefill seconds; decode rate = (generated count - 1) / decode seconds (first token comes from prefill). These include greedy output selection but exclude HTTP transport and model load. Wall request time is reported separately. Not a competitor benchmark: AQW quantization/layout differs from competitor, CPU topology/pinning and prompts must be controlled before comparison.
 
+### Start Qwen automatically with Docker
+
+Install Docker with Compose, then run `docker compose up --build -d`. The image uses Linux x86-64; on ARM Docker emulates x86 and inference can be very slow. The first start downloads and quantizes Qwen3-0.6B on the host side before booting the guest. Docker volumes retain the model and verified payload across restarts. The service restarts automatically unless stopped explicitly; after Docker starts, allow time for the guest to boot. Check progress with `docker compose logs -f` and readiness with `docker compose ps` or `curl http://127.0.0.1:8080/health`: Qwen is ready only when `qwen_loaded` is `true`. A failed download or model load does not start a tiny-model fallback. Stop with `docker compose down` (volumes are retained).
+
+The guest Qwen API accepts token IDs at `/v1/token-completions`; `/v1/completions` is the separate tiny demonstration model. Use `tools/qwen3_check.py` with the provisioned tokenizer to encode text and decode output. The published port binds to host loopback only; this prototype has no authentication or TLS. The Docker setup defaults to TCG and is not a performance benchmark. KVM needs additional host device access and configuration.
+
 Start the persistent running REST guest with automatic **host** model provisioning:
 
 ```

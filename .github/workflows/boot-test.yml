@@ -13,7 +13,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 gcc binutils make python3-numpy
       - name: Build and validate host reference
-        run: make all qwen-test
+        run: make all qwen-test rest-test chat-test
       - name: Real BIOS boot via QEMU TCG
         run: |
           set -o pipefail

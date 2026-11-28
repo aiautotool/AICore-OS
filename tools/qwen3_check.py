@@ -18,7 +18,8 @@ def prepare(a):
                           allow_patterns=['*.json','*.safetensors','*.txt','*.jinja','LICENSE*'])
     AQW.parent.mkdir(exist_ok=True)
     run(sys.executable, ROOT/'tools/pack.py', model, AQW)
-    run(sys.executable, ROOT/'tools/ram_payload.py', AQW, RAM)
+    run(sys.executable, ROOT/'tools/pack_tokenizer.py', model/'tokenizer.json', ROOT/'build/tokenizer.atk')
+    run(sys.executable, ROOT/'tools/ram_payload.py', AQW, RAM, ROOT/'build/tokenizer.atk')
     with AQW.open('rb') as f:
         sha = hashlib.file_digest(f,'sha256').hexdigest() if hasattr(hashlib,'file_digest') else None
     print(json.dumps({'source':str(model),'revision_requested':None if a.local else a.revision,'aqw_bytes':AQW.stat().st_size,'sha256':sha,'ram_payload':str(RAM)},indent=2))

@@ -8,7 +8,7 @@ if not 1<=a.cores<=16 or not 1<=a.port<=65535:p.error('cores 1..16, port 1..6553
 if not (os.environ.get('QEMU') or shutil.which('qemu-system-x86_64')):p.error('QEMU not installed on host')
 if a.accel=='kvm' and not os.access('/dev/kvm',os.R_OK|os.W_OK):p.error('/dev/kvm unavailable; TCG is for functional tests only')
 if len(a.revision)!=40 or any(c not in '0123456789abcdef' for c in a.revision):p.error('revision must be pinned commit SHA')
-cmd('make','all');provision(a.revision)
+cmd('make','-B','all');provision(a.revision)
 args=[sys.executable,'tools/run_rest.py','--memory','1024','--cores',str(a.cores),'--port',str(a.port),'--payload',str(PAYLOAD)]
 if a.accel=='kvm':args+=['--kvm']
 os.execv(sys.executable,args)

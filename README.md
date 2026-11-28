@@ -1,3 +1,7 @@
+# AICore OS v0.5 — Native Chat Preview
+
+See [RUN-NATIVE-CHAT.md](RUN-NATIVE-CHAT.md) for the new guest-native tokenizer, single-turn chat and Docker console. The original v0.4 notes below are baseline history, not evidence that the new preview has passed real Qwen3 VM acceptance.
+
 # AICore OS v0.4 — Experimental Multicore Edition
 
 Native x86-64 guest. BIOS bootloader, freestanding C/ASM kernel, Q8 tensor engine, Qwen3-shaped Transformer and HTTP/JSON over QEMU virtual COM2. No Linux/POSIX/libc inside the guest. Host build/provisioning/testing may use Linux and Python.

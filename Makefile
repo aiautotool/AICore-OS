@@ -12,7 +12,7 @@ build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
 build/entry.o: src/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: src/kernel.c src/model.h src/weights.h src/q8.h src/cpu.h src/qwen.h src/qw_fixture.h src/rest.h src/pool.h src/smp.h | build
+build/kernel.o: src/kernel.c src/model.h src/weights.h src/q8.h src/cpu.h src/qwen.h src/qw_fixture.h src/rest.h src/pool.h src/smp.h src/tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/q8.o: src/q8.c src/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -26,8 +26,10 @@ build/smp.o: src/smp.c src/smp.h src/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/ap.o: src/ap.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o src/link.ld
-	$(LD) -m elf_x86_64 -T src/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o
+build/tokenizer.o: src/tokenizer.c src/tokenizer.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o src/link.ld
+	$(LD) -m elf_x86_64 -T src/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin
@@ -80,3 +82,8 @@ smp-bench: | build
 	./build/smp-bench 1
 	./build/smp-bench 2
 	./build/smp-bench 4
+
+.PHONY: chat-test
+chat-test: all
+	$(CC) -O2 -Wall -Wextra tools/native_rest_test.c -o build/native_rest_test
+	python3 tools/chat_test.py

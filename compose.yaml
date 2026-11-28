@@ -3,6 +3,8 @@ services:
     build: .
     platform: linux/amd64
     restart: unless-stopped
+    stdin_open: true
+    tty: true
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -12,7 +14,7 @@ services:
       - aicore-build:/app/build
       - aicore-models:/app/models
     healthcheck:
-      test: ["CMD", "python", "-c", "import json, urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5))['qwen_loaded'] is True"]
+      test: ["CMD", "python", "-c", "import json, urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5))['chat_ready'] is True"]
       interval: 30s
       timeout: 10s
       retries: 3

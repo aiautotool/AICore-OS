@@ -13,4 +13,6 @@ void rest_reset(void);
 int rest_tiny(const char *prompt,unsigned max,char *out,size_t cap);
 int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out);
 unsigned rest_qwen_context(void);
+int rest_chat_ready(void);
+int rest_chat(const char *prompt,unsigned max,char *out,size_t cap,unsigned *input,unsigned *output,int *stop);
 #endif

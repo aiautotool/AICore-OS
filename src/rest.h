@@ -6,6 +6,8 @@
 #define REST_CHAT_TEXT_CAP 32768u
 extern char rest_chat_text[REST_CHAT_TEXT_CAP];
 unsigned rest_workers(void);
+const char *rest_backend(void);
+int rest_selftest_ok(void);
 uint64_t rest_ticks(void);
 uint64_t rest_prefill(void);
 uint64_t rest_decode(void);

@@ -1,7 +1,13 @@
 #include "pool.h"
 static unsigned ready,epoch,done,count=1;
 static struct {const Q8 *w,*x;float *y;size_t rows,cols;Dot32 dot;} job;
-static inline void pause_cpu(void){__asm__ volatile("pause" ::: "memory");}
+static inline void pause_cpu(void){
+#ifdef __aarch64__
+__asm__ volatile("yield" ::: "memory");
+#else
+__asm__ volatile("pause" ::: "memory");
+#endif
+}
 unsigned pool_ready(void){return __atomic_load_n(&ready,__ATOMIC_ACQUIRE);}
 unsigned pool_count(void){return count;}
 static void slice(unsigned i){size_t a=job.rows*i/count,b=job.rows*(i+1)/count;q8_matvec_local(job.w+a*(job.cols/32),job.x,job.y+a,b-a,job.cols,job.dot);}

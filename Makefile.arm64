@@ -1,0 +1,20 @@
+# Cross-build from macOS or Linux without libc or an ARM sysroot.
+ARM_CC ?= clang
+ARM_LD ?= ld.lld
+ARM_FLAGS = --target=aarch64-none-elf -march=armv8-a -std=c11 -O3 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -ffp-contract=off -mno-outline-atomics -fno-unwind-tables -fno-asynchronous-unwind-tables -Isrc
+ARM_DIR = build/arm64
+ARM_OBJ = $(addprefix $(ARM_DIR)/,entry.o kernel.o rest.o q8.o qwen.o pool.o tokenizer.o smp.o runtime.o)
+.PHONY: arm64
+arm64: $(ARM_DIR)/aicore.elf
+$(ARM_DIR):
+	mkdir -p $@
+$(ARM_DIR)/entry.o: src/arm64/entry.S | $(ARM_DIR)
+	$(ARM_CC) --target=aarch64-none-elf -c $< -o $@
+$(ARM_DIR)/smp.o: src/arm64/smp.c $(wildcard src/*.h src/arm64/*.h) | $(ARM_DIR)
+	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
+$(ARM_DIR)/runtime.o: src/arm64/runtime.c | $(ARM_DIR)
+	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
+$(ARM_DIR)/%.o: src/%.c $(wildcard src/*.h src/arm64/*.h) | $(ARM_DIR)
+	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
+$(ARM_DIR)/aicore.elf: $(ARM_OBJ) src/arm64/link.ld
+	$(ARM_LD) -T src/arm64/link.ld -o $@ $(ARM_OBJ)

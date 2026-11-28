@@ -1,11 +1,26 @@
 #include "qwen.h"
+#ifdef __aarch64__
+#include "arm64/math.h"
+#endif
 /* No libc or OS services. The caller supplies model storage and workspace. */
 static const unsigned char* take(const unsigned char **p,size_t *left,size_t bytes){if(bytes>*left)return 0;const unsigned char *r=*p;*p+=bytes;*left-=bytes;return r;}
-static float sqroot(float x){float r;__asm__("sqrtss %1,%0":"=x"(r):"x"(x));return r;}
+static float sqroot(float x){float r;
+#ifdef __aarch64__
+__asm__("fsqrt %s0,%s1":"=w"(r):"w"(x));
+#else
+__asm__("sqrtss %1,%0":"=x"(r):"x"(x));
+#endif
+return r;}
 static float ex(float x){if(x< -80)return 0;if(x>0)return 1/ex(-x);unsigned n=0;while(x<-.5f){x*=.5f;n++;}float a=1+x*(1+x*(.5f+x*(.166666667f+x*(.041666667f+x*(.008333333f+x*.001388889f)))));while(n--)a*=a;return a;}
 static void rms(float *y,const float*x,const float*w,unsigned n){float v=0;for(unsigned i=0;i<n;i++)v+=x[i]*x[i];float d=1/sqroot(v/n+1e-6f);for(unsigned i=0;i<n;i++)y[i]=x[i]*d*w[i];}
 /* RoPE angles depend only on position, not layer or head. Compute once. */
-static void rope_angles(const float*f,unsigned hd,unsigned pos,float*cs,float*sn){for(unsigned i=0;i<hd/2;i++){double a=(double)f[i]*pos;double c,s;__asm__("fsincos":"=t"(c),"=u"(s):"0"(a));cs[i]=(float)c;sn[i]=(float)s;}}
+static void rope_angles(const float*f,unsigned hd,unsigned pos,float*cs,float*sn){for(unsigned i=0;i<hd/2;i++){double a=(double)f[i]*pos;double c,s;
+#ifdef __aarch64__
+arm_sincos(a,&c,&s);
+#else
+__asm__("fsincos":"=t"(c),"=u"(s):"0"(a));
+#endif
+cs[i]=(float)c;sn[i]=(float)s;}}
 static void rope(float*x,const float*cs,const float*sn,unsigned hd){for(unsigned i=0;i<hd/2;i++){float x0=x[i],x1=x[i+hd/2];x[i]=x0*cs[i]-x1*sn[i];x[i+hd/2]=x1*cs[i]+x0*sn[i];}}
 int qw_open(QWModel*m,const void*data,size_t len){const unsigned char*p=data;if(len<32||((uintptr_t)data&3))return 0;const uint32_t*h=(const uint32_t*)take(&p,&len,32);if(h[0]!=0x31575141)return 0;QWConfig c={h[1],h[2],h[3],h[4],h[5],h[6],h[7]};if(!c.dim||c.dim>8192||c.dim%32||!c.ff||c.ff>32768||c.ff%32||!c.heads||c.heads>128||!c.kv||c.heads%c.kv||!c.hd||c.hd>256||c.hd%2||((c.heads*c.hd)%32)||!c.layers||c.layers>QW_MAX_LAYERS||!c.vocab||c.vocab>262144)return 0;m->c=c;unsigned q=c.heads*c.hd,k=c.kv*c.hd;
 /* Pad every tensor to a 4-byte boundary for aligned float arrays. */

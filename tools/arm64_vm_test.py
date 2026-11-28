@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Actual ARM VM acceptance: synthetic first, optional official Qwen3."""
+import argparse, json, socket, subprocess, sys, time
+from pathlib import Path
+from run_arm64 import ROOT,ELF,command
+from auto_vm_bench import request,request_sse,REV,PAYLOAD,provision
+
+def fixture():
+    # Build the same deterministic synthetic model as the native chat harness.
+    subprocess.run([sys.executable,'tools/tokenizer_test.py'],check=True)
+    import numpy as np
+    from pack import pack
+    d,h,kv,hd,n,vocab=32,2,1,16,2,267
+    def get(k):
+        if k=='model.embed_tokens.weight':
+            x=np.ones((vocab,d),dtype=np.float32);x[65]*=2;return x
+        if k=='model.norm.weight' or k.endswith('layernorm.weight'):return np.ones(d,dtype=np.float32)
+        if k.endswith('_norm.weight'):return np.ones(hd,dtype=np.float32)
+        if k.endswith(('k_proj.weight','v_proj.weight')):return np.zeros((kv*hd,d),dtype=np.float32)
+        return np.zeros((d,d),dtype=np.float32)
+    pack(ROOT/'build/arm64-fixture.aqw',(d,d,h,kv,hd,n,vocab),get)
+    payload=ROOT/'build/arm64-fixture.ram'
+    subprocess.run([sys.executable,'tools/ram_payload.py','build/arm64-fixture.aqw',str(payload),'build/synthetic.atk'],check=True)
+    return payload
+
+def run(a,payload,n):
+    with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+    log=ROOT/f'build/arm64/vm-{n}.log'
+    with log.open('wb') as f:
+        proc=subprocess.Popen(command(ELF,payload,a.accel,n,port),stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+        try:
+            deadline=time.monotonic()+120
+            while True:
+                if proc.poll() is not None:raise RuntimeError(f'QEMU exited; inspect {log}')
+                try:h,_,_=request(port,'/health',timeout=2);break
+                except (OSError,ValueError,RuntimeError):
+                    if time.monotonic()>deadline:raise RuntimeError(f'ARM boot timeout; inspect {log}')
+                    time.sleep(.25)
+            assert h['arch']=='arm64' and h['selftests'] and h['chat_ready'] and h['workers']==n,h
+            assert h['backend'] in ('ARM-DotProd','ARM-NEON'),h
+            print('PASS native ARM boot and selftests',json.dumps(h),flush=True)
+            body={'model':'qwen3:0.6b','messages':[{'role':'user','content':'AI là gì?'}],'max_tokens':a.tokens}
+            out,ts,te=request(port,'/v1/chat/completions',body,a.timeout)
+            streamed=request_sse(port,body,a.timeout)
+            print('JSON:',json.dumps(out,ensure_ascii=False),'SSE:',streamed,flush=True)
+            text=out['choices'][0]['message']['content']
+            assert streamed['text']==text and streamed['finish_reason']==out['choices'][0]['finish_reason'],(out,streamed)
+            if not a.official: assert text=='A'*a.tokens,text
+            else:
+                from transformers import AutoTokenizer
+                from auto_vm_bench import MODEL
+                tok=AutoTokenizer.from_pretrained(str(MODEL),local_files_only=True,trust_remote_code=False)
+                ids=tok.encode(tok.apply_chat_template(body['messages'],tokenize=False,add_generation_prompt=True,enable_thinking=False),add_special_tokens=False)
+                result,_,_=request(port,'/v1/token-completions',{'model':'aicore-aqw','tokens':ids,'max_tokens':a.tokens},a.timeout)
+                assert tok.decode(result['tokens'],skip_special_tokens=True)==text,(result,text)
+            print('PASS ARM chat + SSE parity',n,'workers',flush=True)
+            return {'health':h,'text':text,'wall_seconds':te-ts,'stream':streamed}
+        finally:
+            proc.terminate()
+            try:proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+
+def main():
+    import os
+    os.chdir(ROOT)
+    p=argparse.ArgumentParser();p.add_argument('--accel',choices=['tcg','hvf','kvm'],default='tcg');p.add_argument('--cores',default='1,2');p.add_argument('--tokens',type=int,default=4);p.add_argument('--timeout',type=int,default=900);p.add_argument('--official',action='store_true');a=p.parse_args()
+    if not 1<=a.tokens<=64:p.error('tokens 1..64 (reference endpoint limit)')
+    if a.official:provision(REV);payload=PAYLOAD
+    else:payload=fixture()
+    results=[run(a,payload,int(n)) for n in a.cores.split(',')]
+    assert all(x['text']==results[0]['text'] for x in results),results
+    (ROOT/'build/arm64/report.json').write_text(json.dumps({'accelerator':a.accel,'official_model':a.official,'results':results},ensure_ascii=False,indent=2)+'\n')
+if __name__=='__main__':main()

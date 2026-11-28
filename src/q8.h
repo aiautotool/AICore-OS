@@ -9,6 +9,8 @@ _Static_assert(sizeof(Q8)==34,"Q8 layout");
 typedef int32_t (*Dot32)(const int8_t *,const int8_t *);
 float half_float(uint16_t h);
 int32_t dot_scalar(const int8_t *a,const int8_t *b);
+int32_t dot_arm_neon(const int8_t*,const int8_t*);
+int32_t dot_arm_dp(const int8_t*,const int8_t*);
 int32_t dot_avx2(const int8_t *a,const int8_t *b);
 int32_t dot_vnni(const int8_t *a,const int8_t *b);
 void q8_quantize(const float *x,Q8 *out,size_t n);

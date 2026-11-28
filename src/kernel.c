@@ -16,6 +16,14 @@ static int qw_test(void){float logits[32];unsigned tokens[]={3,7,12,5};if(!qw_op
 static Q8 smp_w[256*8],smp_x[8];
 static float smp_out[256],smp_ref[256];
 static int smp_test(void){for(unsigned i=0;i<256*8;i++){smp_w[i].scale=0x2500+i%400;for(unsigned j=0;j<32;j++)smp_w[i].v[j]=(int8_t)(i*71+j*13);}for(unsigned i=0;i<8;i++)smp_x[i]=smp_w[i];q8_matvec_local(smp_w,smp_x,smp_ref,256,256,active_dot);q8_matvec(smp_w,smp_x,smp_out,256,256,active_dot);for(unsigned i=0;i<256;i++)if(smp_out[i]!=smp_ref[i])return 0;return 1;}
+#ifdef __aarch64__
+#include "arm64/platform.h"
+static void serial_init(void){arm_uart_init();}
+static void raw(char c){if(!arm_api_mode())arm_uart_put((unsigned char)c);}
+static void put(char c){if(c=='\n')raw('\r');raw(c);}
+static void print(const char *s){while(*s)put(*s++);}
+static char get(void){while(!arm_uart_ready())arm_yield();return (char)arm_uart_get();}
+#else
 #define COM 0x3f8
 static inline void outb(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
 static inline unsigned char inb(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
@@ -24,11 +32,17 @@ static void raw(char c){while(!(inb(COM+5)&0x20))__asm__ volatile("pause");outb(
 static void put(char c){if(c=='\n')raw('\r');raw(c);}
 static void print(const char *s){while(*s)put(*s++);}
 static char get(void){while(!(inb(COM+5)&1)){rest_poll();__asm__ volatile("pause");}return (char)inb(COM);}
+#endif
 static void line(char *s,unsigned cap){unsigned n=0;for(;;){char c=get();if(c=='\n'||c=='\r'){put('\n');s[n]=0;return;}if(c==8||c==127){if(n){--n;print("\b \b");}}else if((unsigned char)c>=32&&(unsigned char)c!=127&&n+1<cap){s[n++]=c;put(c);}}}
 static char *word(char **p){while(**p==' ')++*p;if(!**p)return 0;char *s=*p;while(**p&&**p!=' ')++*p;if(**p)*(*p)++=0;return s;}
 /* Experimental direct-RAM model handoff, no disk driver or guest copy. */
+#ifdef __aarch64__
+#define MODEL_BASE ((uintptr_t)ARM_MODEL_BASE)
+#define MAP_END ((uintptr_t)ARM_RAM_END)
+#else
 #define MODEL_BASE ((uintptr_t)0x1000000)
 #define MAP_END ((uintptr_t)0x40000000)
+#endif
 typedef struct __attribute__((packed)){uint64_t base,len;uint32_t type,attr;} E820;
 static QWModel live_model;
 static QWState live_state;
@@ -38,16 +52,51 @@ static float *live_logits;
 static unsigned live_cap;
 static int decimal(const char*s,unsigned*out){if(!s||!*s)return 0;unsigned v=0;while(*s){unsigned d=(unsigned)(*s++-'0');if(d>9||v>(0xffffffffu-d)/10)return 0;v=v*10+d;}*out=v;return 1;}
 static void putnum(unsigned v){char b[10];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v);while(n)put(b[--n]);}
+#ifdef __aarch64__
+static uintptr_t ram_end(uintptr_t base){return arm_config_ok()&&base>=MODEL_BASE&&base<MAP_END?MAP_END:0;}
+#else
 static uintptr_t ram_end(uintptr_t base){unsigned n=*(volatile uint16_t*)0x4ff0;const volatile E820 *map=(const volatile E820*)0x5000;if(n>64)return 0;uintptr_t end=0;for(unsigned i=0;i<n;i++){uint64_t b=map[i].base,len=map[i].len;if(map[i].type==1&&(map[i].attr&1)&&b<=base&&len>base-b){uint64_t e=b+len;if(e<b)continue;if(e>MAP_END)e=MAP_END;if(e>end)end=(uintptr_t)e;}}/* Reject any overlapping reserved region, even within an available span. */for(unsigned i=0;i<n;i++){uint64_t b=map[i].base,len=map[i].len,e=b+len;if(map[i].type!=1&&len&&e>=b&&b<end&&e>base){if(b<=base)return 0;end=(uintptr_t)b;}}return end;}
-static void load_qwen(char *p){live_cap=0;tokenizer.h=0;unsigned cap;if(!decimal(word(&p),&cap)||word(&p)||!cap||cap>32768){print("Usage: qload CONTEXT\n");return;}uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16){print("No E820 RAM range for model.\n");return;}const uint64_t *h=(const uint64_t*)MODEL_BASE;uint64_t size=h[1];if(h[0]!=0x314d415257514341ull||size>end-MODEL_BASE-16||size<32){print("No valid RAM payload. Use QEMU loader.\n");return;}if(!qw_open(&live_model,(const void*)(MODEL_BASE+16),(size_t)size)){print("Invalid AQW model.\n");return;}uintptr_t tail=(MODEL_BASE+16+(uintptr_t)size+3)&~(uintptr_t)3;
+#endif
+static void load_qwen(char *p){live_cap=0;tokenizer.h=0;unsigned cap;if(!decimal(word(&p),&cap)||word(&p)||!cap||cap>32768){print("Usage: qload CONTEXT\n");return;}uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16){print("No configured RAM range for model.\n");return;}const uint64_t *h=(const uint64_t*)MODEL_BASE;uint64_t size=h[1];if(h[0]!=0x314d415257514341ull||size>end-MODEL_BASE-16||size<32){print("No valid RAM payload. Use QEMU loader.\n");return;}if(!qw_open(&live_model,(const void*)(MODEL_BASE+16),(size_t)size)){print("Invalid AQW model.\n");return;}uintptr_t tail=(MODEL_BASE+16+(uintptr_t)size+3)&~(uintptr_t)3;
 if(tail<=end&&end-tail>=4&&*(const uint32_t*)tail==0x314b5441u){if(!tok_open(&tokenizer,(const void*)tail,end-tail)||tokenizer.h[2]>live_model.c.vocab){tokenizer.h=0;print("Invalid tokenizer payload.\n");return;}tail+=tokenizer.size;}
 uintptr_t w=(tail+4095)&~(uintptr_t)4095;size_t need=qw_workspace(&live_model,cap),logit=(size_t)live_model.c.vocab*sizeof(float);if(!need||w>end||need>end-w||logit>end-w-need||((need+3)&~(size_t)3)>end-w-logit){print("Insufficient mapped RAM for context.\n");return;}live_work=(void*)w;live_work_size=need;live_logits=(float*)(w+((need+3)&~(size_t)3));live_cap=cap;if(tokenizer.h)print("Native tokenizer: ready\n");print("AQW model ready; direct RAM, context ");putnum(cap);put('\n');}
 static void run_qwen(char *p){unsigned n,t,used=0;char*s;if(!live_cap){print("Run qload first.\n");return;}if(!decimal(word(&p),&n)||!n||n>=live_cap){print("Usage: qrun N TOKEN_ID...\n");return;}if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot)){print("Workspace error.\n");return;}while((s=word(&p))){if(!decimal(s,&t)||t>=live_model.c.vocab||used>=live_cap-n){print("Invalid token or context overflow.\n");return;}if(!qw_step(&live_state,t,live_logits)){print("Inference error.\n");return;}used++;}if(!used){print("Prompt token required.\n");return;}print("Tokens: ");for(unsigned i=0;i<n;i++){unsigned best=0;for(unsigned j=1;j<live_model.c.vocab;j++)if(live_logits[j]>live_logits[best])best=j;putnum(best);put(' ');if(i+1<n&&!qw_step(&live_state,best,live_logits)){print("Context error.\n");return;}}put('\n');}
 static void generate(char *p){unsigned ids[T]={0},n=1;char *s;while((s=word(&p))){int id=ai_token(s);if(id<0){print("Unknown token: ");print(s);print("\nUse vocab.\n");return;}if(n>=T){print("Context full (7 prompt tokens max).\n");return;}ids[n++]=(unsigned)id;}
     print("AI: ");for(unsigned i=1;i<n;i++){print(vocab[ids[i]]);put(' ');}while(n<=T){unsigned id=ai_next(ids,n);if(id==1)break;print(vocab[id]);put(' ');if(n==T)break;ids[n++]=id;}put('\n');}
-void kmain(void){serial_init();rest_init();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS 0.5-chat | native x86-64\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");print(ai_selftest()?"PASS\n":"FAIL\n");print("Q8 backend: ");print(active_dot==dot_vnni?"AVX-VNNI\n":active_dot==dot_avx2?"AVX2\n":"scalar\n");print(q8_selftest(active_dot)?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(qw_test()?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');print(smp_test()?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");if(ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}print("REST: COM2 HTTP ready (host TCP serial transport).\nType help.\n");char b[1024];for(;;){print("ai> ");line(b,sizeof b);char *p=b,*cmd=word(&p);if(!cmd)continue;if(eq(cmd,"help"))print("help | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | chat TEXT | restreset | halt\n");else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"chat")){char *answer=rest_chat_text;unsigned input,output;int stop;if(rest_chat(p,REST_CHAT_MAX_TOKENS,answer,REST_CHAT_TEXT_CAP,&input,&output,&stop)){print("AI: ");print(answer);put('\n');}else print("Chat unavailable or prompt/context invalid.\n");}else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile("cli; hlt");}else print("Unknown command.\n");}}
+static int boot_ok;
+int rest_selftest_ok(void){return boot_ok;}
+const char *rest_backend(void){
+#ifdef __aarch64__
+return active_dot==dot_arm_dp?"ARM-DotProd":active_dot==dot_arm_neon?"ARM-NEON":"scalar";
+#else
+return active_dot==dot_vnni?"AVX-VNNI":active_dot==dot_avx2?"AVX2":"scalar";
+#endif
+}
+#ifdef __aarch64__
+#define ARCH_LABEL "ARM64"
+#define ARCH_VERSION "0.7-arm-preview"
+#define ARCH_REST "PL011 HTTP ready (host TCP serial transport)."
+#define ARCH_HALT "wfe"
+#else
+#define ARCH_LABEL "x86-64"
+#define ARCH_VERSION "0.5-chat"
+#define ARCH_REST "COM2 HTTP ready (host TCP serial transport)."
+#define ARCH_HALT "cli; hlt"
+#endif
+void kmain(void){serial_init();rest_init();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();boot_ok=a&&bq&&q&&sm;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");if(ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}print("REST: " ARCH_REST "\nType help.\n");
+#ifdef __aarch64__
+if(!boot_ok){live_cap=0;tokenizer.h=0;}
+if(arm_api_mode()){for(;;){rest_poll();arm_yield();}}
+#endif
+char b[1024];for(;;){print("ai> ");line(b,sizeof b);char *p=b,*cmd=word(&p);if(!cmd)continue;if(eq(cmd,"help"))print("help | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | chat TEXT | restreset | halt\n");else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"chat")){char *answer=rest_chat_text;unsigned input,output;int stop;if(rest_chat(p,REST_CHAT_MAX_TOKENS,answer,REST_CHAT_TEXT_CAP,&input,&output,&stop)){print("AI: ");print(answer);put('\n');}else print("Chat unavailable or prompt/context invalid.\n");}else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile(ARCH_HALT);}else print("Unknown command.\n");}}
 
-static uint64_t ticks(void){unsigned a,d;__asm__ volatile("lfence; rdtsc; lfence":"=a"(a),"=d"(d)::"memory");return ((uint64_t)d<<32)|a;}
+static uint64_t ticks(void){
+#ifdef __aarch64__
+return arm_ticks();
+#else
+unsigned a,d;__asm__ volatile("lfence; rdtsc; lfence":"=a"(a),"=d"(d)::"memory");return ((uint64_t)d<<32)|a;
+#endif
+}
 static uint64_t last_prefill,last_decode;
 unsigned rest_workers(void){return pool_count();}
 uint64_t rest_ticks(void){return ticks();}

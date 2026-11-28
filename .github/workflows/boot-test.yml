@@ -1,0 +1,27 @@
+name: AICore VM boot test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 gcc binutils make python3-numpy
+      - name: Build and validate host reference
+        run: make all qwen-test
+      - name: Real BIOS boot via QEMU TCG
+        run: |
+          set -o pipefail
+          python3 tools/vm_test.py | tee build/qemu-boot.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aicore-vm-test
+          path: |
+            build/qemu-boot.log
+            build/aicore.img

@@ -1,0 +1,89 @@
+gcc -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables -c src/kernel.c -o build/kernel.o
+gcc -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables -c src/qwen.c -o build/qwen.o
+gcc -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables -c src/smp.c -o build/smp.o
+ld -m elf_x86_64 -T src/link.ld -o build/kernel.elf build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o
+ld: warning: build/kernel.elf has a LOAD segment with RWX permissions
+objcopy -O binary build/kernel.elf build/kernel.bin
+python3 tools/image.py build/boot.bin build/kernel.bin
+build/aicore.img: 16 MiB; kernel 51512 bytes; valid boot signature
+gcc -O2 -std=c11 -Wall -Wextra -fPIC -shared -Isrc src/qwen.c src/q8.c tools/test_dispatch.c -o build/libqw.so
+python3 tools/qwen_test.py
+PASS Qwen-shaped 2-layer Q8 synthetic model, 4 sequential tokens; greedy 4/4; max logits error 0.00000012
+PASS truncated model and invalid token rejected
+PASS selected CPU SIMD backend matches scalar full logits bit-exact
+make: Nothing to be done for 'all'.
+gcc -O3 -Wall -Wextra -Isrc tools/runner.c src/qwen.c src/q8.c src/pool.c -pthread -o build/qwen-run
+python3 tools/ram_payload.py build/fixture.aqw build/fixture.ram
+build/fixture.ram: 15120 bytes; QEMU loader addr=0x1000000
+gcc -O2 -Wall -Wextra tools/native_rest_test.c -o build/native_rest_test
+python3 tools/rest_test.py
+TCP_TEST_PORT=41261
+
+AICore OS 0.4 | native x86-64
+No host OS inside this VM.
+CPU inference: float32 + Q8 primitives
+Model: tiny original causal Transformer
+Reference logits: PASS
+Q8 backend: AVX-VNNI
+Q8 selftest: PASS
+Qwen architecture fixture: PASS
+AI workers: 1
+AI worker matrix selftest: PASS
+AQW model ready; direct RAM, context 512
+PASS auto-load at boot entry
+REST: COM2 HTTP ready (host TCP serial transport).
+Type help.
+ai> qload 8
+AQW model ready; direct RAM, context 8
+GET /health -> 200 {"status": "ok", "os": "AICore 0.4", "qwen_loaded": true}
+GET /v1/models -> 200 {"object": "list", "data": [{"id": "aicore-tiny", "object": "model"}, {"id": "aicore-aqw", "object": "model"}]}
+POST /v1/completions -> 200 {"object": "text_completion", "model": "aicore-tiny", "choices": [{"index": 0, "text": "runs on cpu"}]}
+POST /v1/token-completions -> 200 {"model": "aicore-aqw", "tokens": [17, 17, 17, 17], "workers": 1, "prefill_ticks": 610708, "decode_ticks": 1024690}
+POST /v1/token-completions -> 400 {"error": "invalid tokens or context"}
+POST /v1/token-completions -> 400 {"error": "invalid tokens or context"}
+POST /v1/completions -> 400 {"error": "invalid tiny prompt or context"}
+POST /v1/completions -> 400 {"error": "invalid JSON or unsupported fields"}
+GET /missing -> 404 {"error": "unknown endpoint"}
+PUT /health -> 405 {"error": "GET or POST required"}
+GET /health -> 200 {"status": "ok", "os": "AICore 0.4", "qwen_loaded": true}
+PASS: 11 independent TCP/HTTP requests, native guest API and model inference
+python3 tools/ram_payload.py build/fixture.aqw build/fixture.ram
+build/fixture.ram: 15120 bytes; QEMU loader addr=0x1000000
+gcc -O2 -Wall -Wextra tools/native_guest_test.c -o build/native_guest_test
+./build/native_guest_test $(nm build/kernel.elf | awk '$3=="kmain"{print $1}') $(nm build/kernel.elf | awk '$3=="__bss_start"{print $1}')
+
+AICore OS 0.4 | native x86-64
+No host OS inside this VM.
+CPU inference: float32 + Q8 primitives
+Model: tiny original causal Transformer
+Reference logits: PASS
+Q8 backend: AVX-VNNI
+Q8 selftest: PASS
+Qwen architecture fixture: PASS
+AI workers: 1
+AI worker matrix selftest: PASS
+AQW model ready; direct RAM, context 512
+REST: COM2 HTTP ready (host TCP serial transport).
+Type help.
+ai> help
+help | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | restreset | halt
+ai> status
+64-bit long mode; AI workers: 1
+ai> gen ai
+AI: ai runs on cpu 
+ai> test
+PASS
+ai> qtest
+PASS
+ai> qwtest
+PASS
+ai> qload 8
+AQW model ready; direct RAM, context 8
+ai> qrun 4 3 7
+Tokens: 17 17 17 17 
+ai> qrun 8 3
+Usage: qrun N TOKEN_ID...
+ai> qload 0
+Usage: qload CONTEXT
+ai> halt
+Halted.

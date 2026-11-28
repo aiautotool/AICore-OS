@@ -1,0 +1,4 @@
+synthetic model workers=1 token_ids=238 238 238 238 320 320 54 54 workers=1 prefill_s=0.001090329 decode_s=0.001883984 prefill_tok_s=3668.617 decode_tok_s=3715.530
+synthetic model workers=2 token_ids=238 238 238 238 320 320 54 54 workers=2 prefill_s=0.000686701 decode_s=0.001349941 prefill_tok_s=5824.951 decode_tok_s=5185.412
+synthetic model workers=4 token_ids=238 238 238 238 320 320 54 54 workers=4 prefill_s=0.000680141 decode_s=0.001431278 prefill_tok_s=5881.133 decode_tok_s=4890.734
+PASS greedy exact 1/2/4 workers on synthetic Qwen-shaped model; not official Qwen3.

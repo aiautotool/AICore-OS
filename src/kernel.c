@@ -1,0 +1,54 @@
+#include "model.h"
+#include "cpu.h"
+#include "qwen.h"
+#include "qw_fixture.h"
+#include "rest.h"
+#include "smp.h"
+#include "pool.h"
+static Dot32 active_dot;
+static QWModel qw_test_model;
+static QWState qw_test_state;
+static unsigned char qw_work[16384] __attribute__((aligned(16)));
+static int qw_test(void){float logits[32];unsigned tokens[]={3,7,12,5};if(!qw_open(&qw_test_model,qw_fixture,sizeof qw_fixture)||!qw_init(&qw_test_state,&qw_test_model,8,qw_work,sizeof qw_work,active_dot))return 0;for(unsigned t=0;t<4;t++){if(!qw_step(&qw_test_state,tokens[t],logits))return 0;for(unsigned i=0;i<32;i++){float d=logits[i]-qw_expected[t][i];if(d<0)d=-d;if(!(d<0.0001f))return 0;}}return 1;}
+/* Matrix large enough to force pool dispatch, verified against serial. */
+static Q8 smp_w[256*8],smp_x[8];
+static float smp_out[256],smp_ref[256];
+static int smp_test(void){for(unsigned i=0;i<256*8;i++){smp_w[i].scale=0x2500+i%400;for(unsigned j=0;j<32;j++)smp_w[i].v[j]=(int8_t)(i*71+j*13);}for(unsigned i=0;i<8;i++)smp_x[i]=smp_w[i];q8_matvec_local(smp_w,smp_x,smp_ref,256,256,active_dot);q8_matvec(smp_w,smp_x,smp_out,256,256,active_dot);for(unsigned i=0;i<256;i++)if(smp_out[i]!=smp_ref[i])return 0;return 1;}
+#define COM 0x3f8
+static inline void outb(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
+static inline unsigned char inb(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
+static void serial_init(void){outb(COM+1,0);outb(COM+3,0x80);outb(COM,1);outb(COM+1,0);outb(COM+3,3);outb(COM+2,0xc7);outb(COM+4,0x0b);}
+static void raw(char c){while(!(inb(COM+5)&0x20))__asm__ volatile("pause");outb(COM,(unsigned char)c);}
+static void put(char c){if(c=='\n')raw('\r');raw(c);}
+static void print(const char *s){while(*s)put(*s++);}
+static char get(void){while(!(inb(COM+5)&1)){rest_poll();__asm__ volatile("pause");}return (char)inb(COM);}
+static void line(char *s,unsigned cap){unsigned n=0;for(;;){char c=get();if(c=='\n'||c=='\r'){put('\n');s[n]=0;return;}if(c==8||c==127){if(n){--n;print("\b \b");}}else if(c>=32&&c<=126&&n+1<cap){s[n++]=c;put(c);}}}
+static char *word(char **p){while(**p==' ')++*p;if(!**p)return 0;char *s=*p;while(**p&&**p!=' ')++*p;if(**p)*(*p)++=0;return s;}
+/* Experimental direct-RAM model handoff, no disk driver or guest copy. */
+#define MODEL_BASE ((uintptr_t)0x1000000)
+#define MAP_END ((uintptr_t)0x40000000)
+typedef struct __attribute__((packed)){uint64_t base,len;uint32_t type,attr;} E820;
+static QWModel live_model;
+static QWState live_state;
+static void *live_work;
+static size_t live_work_size;
+static float *live_logits;
+static unsigned live_cap;
+static int decimal(const char*s,unsigned*out){if(!s||!*s)return 0;unsigned v=0;while(*s){unsigned d=(unsigned)(*s++-'0');if(d>9||v>(0xffffffffu-d)/10)return 0;v=v*10+d;}*out=v;return 1;}
+static void putnum(unsigned v){char b[10];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v);while(n)put(b[--n]);}
+static uintptr_t ram_end(uintptr_t base){unsigned n=*(volatile uint16_t*)0x4ff0;const volatile E820 *map=(const volatile E820*)0x5000;if(n>64)return 0;uintptr_t end=0;for(unsigned i=0;i<n;i++){uint64_t b=map[i].base,len=map[i].len;if(map[i].type==1&&(map[i].attr&1)&&b<=base&&len>base-b){uint64_t e=b+len;if(e<b)continue;if(e>MAP_END)e=MAP_END;if(e>end)end=(uintptr_t)e;}}/* Reject any overlapping reserved region, even within an available span. */for(unsigned i=0;i<n;i++){uint64_t b=map[i].base,len=map[i].len,e=b+len;if(map[i].type!=1&&len&&e>=b&&b<end&&e>base){if(b<=base)return 0;end=(uintptr_t)b;}}return end;}
+static void load_qwen(char *p){live_cap=0;unsigned cap;if(!decimal(word(&p),&cap)||word(&p)||!cap||cap>32768){print("Usage: qload CONTEXT\n");return;}uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16){print("No E820 RAM range for model.\n");return;}const uint64_t *h=(const uint64_t*)MODEL_BASE;uint64_t size=h[1];if(h[0]!=0x314d415257514341ull||size>end-MODEL_BASE-16||size<32){print("No valid RAM payload. Use QEMU loader.\n");return;}if(!qw_open(&live_model,(const void*)(MODEL_BASE+16),(size_t)size)){print("Invalid AQW model.\n");return;}uintptr_t w=(MODEL_BASE+16+(uintptr_t)size+4095)&~(uintptr_t)4095;size_t need=qw_workspace(&live_model,cap),logit=(size_t)live_model.c.vocab*sizeof(float);if(!need||w>end||need>end-w||logit>end-w-need||((need+3)&~(size_t)3)>end-w-logit){print("Insufficient mapped RAM for context.\n");return;}live_work=(void*)w;live_work_size=need;live_logits=(float*)(w+((need+3)&~(size_t)3));live_cap=cap;print("AQW model ready; direct RAM, context ");putnum(cap);put('\n');}
+static void run_qwen(char *p){unsigned n,t,used=0;char*s;if(!live_cap){print("Run qload first.\n");return;}if(!decimal(word(&p),&n)||!n||n>=live_cap){print("Usage: qrun N TOKEN_ID...\n");return;}if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot)){print("Workspace error.\n");return;}while((s=word(&p))){if(!decimal(s,&t)||t>=live_model.c.vocab||used>=live_cap-n){print("Invalid token or context overflow.\n");return;}if(!qw_step(&live_state,t,live_logits)){print("Inference error.\n");return;}used++;}if(!used){print("Prompt token required.\n");return;}print("Tokens: ");for(unsigned i=0;i<n;i++){unsigned best=0;for(unsigned j=1;j<live_model.c.vocab;j++)if(live_logits[j]>live_logits[best])best=j;putnum(best);put(' ');if(i+1<n&&!qw_step(&live_state,best,live_logits)){print("Context error.\n");return;}}put('\n');}
+static void generate(char *p){unsigned ids[T]={0},n=1;char *s;while((s=word(&p))){int id=ai_token(s);if(id<0){print("Unknown token: ");print(s);print("\nUse vocab.\n");return;}if(n>=T){print("Context full (7 prompt tokens max).\n");return;}ids[n++]=(unsigned)id;}
+    print("AI: ");for(unsigned i=1;i<n;i++){print(vocab[ids[i]]);put(' ');}while(n<=T){unsigned id=ai_next(ids,n);if(id==1)break;print(vocab[id]);put(' ');if(n==T)break;ids[n++]=id;}put('\n');}
+void kmain(void){serial_init();rest_init();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS 0.4 | native x86-64\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");print(ai_selftest()?"PASS\n":"FAIL\n");print("Q8 backend: ");print(active_dot==dot_vnni?"AVX-VNNI\n":active_dot==dot_avx2?"AVX2\n":"scalar\n");print(q8_selftest(active_dot)?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(qw_test()?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');print(smp_test()?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");if(ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="512";load_qwen(c);}print("REST: COM2 HTTP ready (host TCP serial transport).\nType help.\n");char b[128];for(;;){print("ai> ");line(b,sizeof b);char *p=b,*cmd=word(&p);if(!cmd)continue;if(eq(cmd,"help"))print("help | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | restreset | halt\n");else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile("cli; hlt");}else print("Unknown command.\n");}}
+
+static uint64_t ticks(void){unsigned a,d;__asm__ volatile("lfence; rdtsc; lfence":"=a"(a),"=d"(d)::"memory");return ((uint64_t)d<<32)|a;}
+static uint64_t last_prefill,last_decode;
+unsigned rest_workers(void){return pool_count();}
+uint64_t rest_ticks(void){return ticks();}
+uint64_t rest_prefill(void){return last_prefill;}
+uint64_t rest_decode(void){return last_decode;}
+unsigned rest_qwen_context(void){return live_cap;}
+int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out){if(!live_cap||!n||!max||max>=live_cap||n>live_cap-max)return 0;for(unsigned i=0;i<n;i++)if(ids[i]>=live_model.c.vocab)return 0;if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot))return 0;uint64_t t=ticks();for(unsigned i=0;i<n;i++)if(!qw_step(&live_state,ids[i],i+1==n?live_logits:0))return 0;last_prefill=ticks()-t;t=ticks();for(unsigned i=0;i<max;i++){unsigned best=0;for(unsigned j=1;j<live_model.c.vocab;j++)if(live_logits[j]>live_logits[best])best=j;out[i]=best;if(i+1<max&&!qw_step(&live_state,best,live_logits))return 0;}last_decode=ticks()-t;return 1;}
+int rest_tiny(const char *prompt,unsigned max,char *out,size_t cap){unsigned ids[T]={0},n=1,w=0;char token[32];while(*prompt){while(*prompt==' ')prompt++;if(!*prompt)break;unsigned k=0;while(*prompt&&*prompt!=' '){if(k+1>=sizeof token)return 0;token[k++]=*prompt++;}token[k]=0;int id=ai_token(token);if(id<0||n>=T)return 0;ids[n++]=(unsigned)id;}if(n==1)return 0;while(max--){unsigned id=ai_next(ids,n);if(id==1)break;const char *v=vocab[id];if(w){if(w+1>=cap)return 0;out[w++]=' ';}while(*v){if(w+1>=cap)return 0;out[w++]=*v++;}if(n==T)break;ids[n++]=id;}out[w]=0;return 1;}

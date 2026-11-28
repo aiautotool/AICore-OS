@@ -1,0 +1,2 @@
+# v0.4 REST
+See README.md for automatic host provisioning and serve. Guest HTTP over COM2 forwarded by QEMU, loopback only. Endpoints: GET /health, /clock, /v1/models; POST /v1/completions (tiny model), /v1/token-completions (AQW model with token IDs, max 64 output). /clock reports TSC ticks and active workers; completion returns prefill_ticks and decode_ticks. Guest tokenizer/native TCP/IP not implemented.

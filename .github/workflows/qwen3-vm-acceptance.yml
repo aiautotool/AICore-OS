@@ -1,0 +1,51 @@
+name: Qwen3 VM multicore acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      accel:
+        description: 'tcg functional only; kvm requires accessible /dev/kvm'
+        type: choice
+        options: [tcg, kvm]
+        default: tcg
+      cores:
+        description: 'Guest CPU counts (comma-separated)'
+        default: '1,2,4'
+      tokens:
+        description: 'Fixed generated token count'
+        default: '4'
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install host-only tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 gcc binutils make
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'transformers>=4.51,<5' numpy safetensors huggingface_hub
+      - name: Verify boot and SMP with small fixture
+        run: make vm-test
+      - name: Automatically provision official Qwen3 and boot guest
+        env:
+          ACCEL: ${{ inputs.accel }}
+          CORES: ${{ inputs.cores }}
+          TOKENS: ${{ inputs.tokens }}
+        run: |
+          python tools/auto_vm_bench.py --accel "$ACCEL" --cores "$CORES" --tokens "$TOKENS" --repeats 1 --reference
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen3-guest-acceptance
+          path: |
+            build/qwen3-vm-*.log
+            build/qwen3-vm-report.json
+            build/qwen3-reference.json
+            build/aicore.img
+          if-no-files-found: warn

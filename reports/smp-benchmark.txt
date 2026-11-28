@@ -1,0 +1,7 @@
+gcc -O3 -Wall -Wextra -Isrc tools/smp_bench.c src/pool.c src/q8.c -pthread -o build/smp-bench
+./build/smp-bench 1
+workers=1 rows=16384 cols=2048 bytes=35651584 median_ms=5.069 GMAC_s=6.620 bit_exact=PASS backend=AVX-VNNI
+./build/smp-bench 2
+workers=2 rows=16384 cols=2048 bytes=35651584 median_ms=2.468 GMAC_s=13.598 bit_exact=PASS backend=AVX-VNNI
+./build/smp-bench 4
+workers=4 rows=16384 cols=2048 bytes=35651584 median_ms=2.254 GMAC_s=14.890 bit_exact=PASS backend=AVX-VNNI

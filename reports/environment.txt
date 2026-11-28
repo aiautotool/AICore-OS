@@ -1,0 +1,10 @@
+ENVIRONMENT CHECK
+Sat Nov 28 16:22:52 UTC 2026
+model name	: INTEL(R) XEON(R) PLATINUM 8573C
+CPU quota: 400000 100000
+Available logical CPUs: 5
+QEMU: MISSING
+ls: cannot access '/dev/kvm': No such file or directory
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: huggingface.co

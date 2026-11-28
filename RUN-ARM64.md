@@ -29,6 +29,6 @@ Expect `arch:arm64`, `selftests:true`, `chat_ready:true`, `backend:ARM-DotProd` 
 ## Acceptance
 
 - Local x86 cross-build using clang/lld: AArch64 static ELF, no undefined symbols, SDOT and NEON opcodes inspected. Portable RoPE sin/cos checked against libm over 65537 points. x86 existing regression suite rerun. None proves ARM execution.
-- `python tools/arm64_vm_test.py --accel tcg --cores 1,2,4` exercises actual VM boot, selftests, workers, synthetic chat and SSE. Requires QEMU, NumPy and native host C compiler for tokenizer fixture. `--official` provisions pinned Qwen3 and also checks token-ID endpoint parity. On an Apple Silicon Mac use `--accel hvf` for actual native timing; compare identical prompt, output and CPU counts.
+- `python tests/arm64_vm_test.py --accel tcg --cores 1,2,4` exercises actual VM boot, selftests, workers, synthetic chat and SSE. Requires QEMU, NumPy and native host C compiler for tokenizer fixture. `--official` provisions pinned Qwen3 and also checks token-ID endpoint parity. On an Apple Silicon Mac use `--accel hvf` for actual native timing; compare identical prompt, output and CPU counts.
 - New workflow `.github/workflows/arm64-test.yml` builds and tests actual ARM QEMU, optionally downloads official model. TCG is functional only, not a native-speed benchmark.
 - This development environment has no ARM emulator or HVF, so ARM boot, PSCI SMP, native Qwen3 and HVF token/s remain unverified locally. Do not merge or claim a native performance gain until acceptance passes.

@@ -24,9 +24,9 @@ jobs:
       - name: Real BIOS boot via QEMU TCG
         run: |
           set -o pipefail
-          python3 tools/vm_test.py | tee build/qemu-boot.log
+          python3 tests/vm_test.py | tee build/qemu-boot.log
       - name: Native streaming chat in actual QEMU guest
-        run: python3 tools/chat_test.py --vm
+        run: python3 tests/chat_test.py --vm
       - uses: actions/upload-artifact@v4
         if: always()
         with:

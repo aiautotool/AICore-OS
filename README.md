@@ -64,7 +64,7 @@ Local test using compiled code without VM (does not prove boot):
 
 ```
 make all qwen-test all host-runner rest-test native-guest-test smp-bench
-python tools/smp_model_test.py
+python tests/smp_model_test.py
 ```
 
 GitHub Actions workflow: `.github/workflows/qwen3-vm-acceptance.yml`. Run manually on a repository containing this code. TCG default verifies functionality only; KVM requires accessible `/dev/kvm`. Workflow is prepared, not executed remotely. Source docs in `docs/v03/` describe old versions only.

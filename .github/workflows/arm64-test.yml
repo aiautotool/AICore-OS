@@ -1,7 +1,7 @@
 name: AICore ARM64 VM acceptance
 on:
   push:
-    branches: [v0.7-arm64]
+    branches: [v0.7-arm64, v0.8-foundation-layout]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -24,12 +24,12 @@ jobs:
       - name: Build freestanding ELF and verify math
         run: |
           make -f Makefile.arm64 arm64
-          gcc -O2 -ffp-contract=off -Isrc tools/arm64_math_test.c -lm -o build/arm64/math-test
+          gcc -O2 -ffp-contract=off -Iarch tests/arm64_math_test.c -lm -o build/arm64/math-test
           build/arm64/math-test
           readelf -h -l build/arm64/aicore.elf
           test -z "$(nm -u build/arm64/aicore.elf)"
       - name: Boot actual AArch64 VM and test chat + SSE
-        run: python3 tools/arm64_vm_test.py --cores 1,2,4 --tokens 4
+        run: python3 tests/arm64_vm_test.py --cores 1,2,4 --tokens 4
       - name: Install official model provisioner dependencies
         if: inputs.official
         run: |
@@ -38,7 +38,7 @@ jobs:
           .venv/bin/pip install 'transformers>=4.51,<5' numpy safetensors huggingface_hub
       - name: Test official Qwen3 ARM guest
         if: inputs.official
-        run: .venv/bin/python tools/arm64_vm_test.py --official --cores 1,2 --tokens 4
+        run: .venv/bin/python tests/arm64_vm_test.py --official --cores 1,2 --tokens 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:

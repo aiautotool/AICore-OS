@@ -115,7 +115,7 @@ def main():
     if a.accel=='kvm' and not os.access('/dev/kvm',os.R_OK|os.W_OK):raise SystemExit('BLOCKED: /dev/kvm unavailable; use --accel tcg for functional test only')
     if len(a.revision)!=40 or any(c not in '0123456789abcdef' for c in a.revision):p.error('revision must be a pinned 40-character commit SHA')
     BUILD.mkdir(exist_ok=True);cmd('make','all');model=provision(a.revision)
-    cmd(sys.executable,'tools/tokenizer_test.py',MODEL)
+    cmd(sys.executable,'tests/tokenizer_test.py',MODEL)
     from transformers import AutoTokenizer
     tok=AutoTokenizer.from_pretrained(str(MODEL),local_files_only=True,trust_remote_code=False)
     text=tok.apply_chat_template([{'role':'user','content':a.prompt}],tokenize=False,add_generation_prompt=True,enable_thinking=False);ids=tok.encode(text,add_special_tokens=False)

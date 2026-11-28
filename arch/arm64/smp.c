@@ -1,5 +1,5 @@
 #include "../smp.h"
-#include "../pool.h"
+#include "pool.h"
 #include "../cpu.h"
 #include "platform.h"
 extern void arm_ap_entry(void);

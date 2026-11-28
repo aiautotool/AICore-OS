@@ -14,4 +14,6 @@ x86: BIOS E820, only RAM from 1 MiB to the current 1 GiB identity-map ceiling. A
 
 The boot selftest writes through real virtual aliases and checks the corresponding physical bytes, then releases all allocations. The ring-3 host UART harness explicitly skips this hardware test and reports `vmm_ready:false`; `make vmm-test` separately checks both page table encodings, allocation across 2 MiB boundaries, invalid frees, out-of-memory/partial-map rollback and table reclamation with a simulated TLB flush. CI VM boot tests require `vmm_ready:true`. `GET /system/memory` adds `vmm_ready`, `heap_virtual_bytes` and `heap_allocated_bytes` (rounded mapped bytes, not model or physical usage). AI weights and workspace retain their existing PMM identity mappings. Physical address reach remains limited to the existing mapped 1 GiB RAM window. No arbitrary VA map API, MMIO mapping, page faults, >1 GiB RAM, physical Apple boot or user processes yet.
 
-BIOS loader reads three 64-sector chunks (96 KiB total) without crossing a 64 KiB transfer boundary; the image generator and hosted harness use the same limit. Local build and hosted tests are not proof of actual boot; use CI/VM tests.
+BIOS loader reads four 64-sector chunks (128 KiB total) without crossing a 64 KiB transfer boundary; the image generator and hosted harness use the same limit. Local build and hosted tests are not proof of actual boot; use CI/VM tests.
+
+For expanded physical memory and the new high virtual heap location, see [RUN-MEMORY.md](../../RUN-MEMORY.md).

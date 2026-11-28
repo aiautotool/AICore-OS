@@ -65,8 +65,14 @@ arm_mmu:
     msr fpsr,xzr
     mov x9,#0xff00
     msr mair_el1,x9
-    /* T0SZ=32, 4K granule, inner WBWA, inner shareable, TTBR1 disabled. */
-    ldr x9,=0x803520
+    /* 39-bit VA, 4K granule, WBWA, shareable; derive IPS from CPU. */
+    mrs x10,id_aa64mmfr0_el1
+    and x10,x10,#15
+    cmp x10,#5
+    mov x11,#5
+    csel x10,x10,x11,ls
+    ldr x9,=0x803519
+    orr x9,x9,x10,lsl #32
     msr tcr_el1,x9
     ldr x9,=arm_l1
     msr ttbr0_el1,x9

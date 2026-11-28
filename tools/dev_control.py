@@ -36,7 +36,7 @@ def tail(path):
 
 
 def command(data, port):
-    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel','publish'}:
+    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel','publish','ram_gib'}:
         raise ValueError('Unknown request fields')
     a = data.get('action')
     if not isinstance(a, str) or a not in ACTIONS:
@@ -49,6 +49,10 @@ def command(data, port):
         if type(c) is not int or not 1 <= c <= 8 or type(p) is not int or not 1 <= p <= 65535 or p == port or k not in ('hvf','tcg'):
             raise ValueError('Invalid launch configuration (guest and control ports must differ)')
         args += ['--cores',str(c),'--port',str(p),'--accel',k]
+        if 'ram_gib' in data:
+            ram=data['ram_gib']
+            if type(ram) is not int or ram not in (1,2,4,8,16,32,64): raise ValueError('Invalid RAM size')
+            args += ['--ram-gib',str(ram)]
     elif set(data) != {'action'}:
         raise ValueError('Options apply only to start/restart/rebuild/update-rebuild')
     return args
@@ -99,6 +103,7 @@ class Control:
         try:
             raw=json.loads((self.state/'instance.json').read_text())
             instance={k:raw[k] for k in ('cores','port','accel','pid')}
+            instance['ram_gib']=raw.get('ram_gib',1)
         except (OSError,ValueError,KeyError,TypeError): instance=None
         return {'job':job,'instance':instance,'source':source_info(),'public_api':self.publisher.snapshot(),'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
 

@@ -1,7 +1,7 @@
 #ifndef AICORE_VMM_H
 #define AICORE_VMM_H
 #include "pmm.h"
-#define VMM_BASE 0x80000000ULL
+#define VMM_BASE (128ULL<<30)
 #define VMM_SIZE (32ULL*1024*1024)
 #define VMM_ADDR 0x0000fffffffff000ULL
 /* One dedicated 1 GiB root slot, with a 32 MiB heap subrange. BSP only. */

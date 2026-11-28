@@ -13,7 +13,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 gcc binutils make clang lld python3-numpy
       - name: Build and validate host reference
-        run: make all qwen-test pmm-test vmm-test platform-test net-test uefi
+        run: make all qwen-test pmm-test vmm-test physical-test platform-test net-test uefi
       - name: macOS controller mock-QMP lifecycle
         run: bash -n aicore.sh && python3 tests/mac_control_test.py && python3 tests/dev_control_test.py && python3 tests/public_api_test.py && python3 tests/update_control_test.py
       - name: Run low-address kernel harness (ephemeral runner only)
@@ -34,6 +34,8 @@ jobs:
         run: python3 tests/platform_vm_test.py
       - name: Native TCP HTTP over RTL8139 without serial bridge
         run: python3 tests/tcp_vm_test.py
+      - name: BIOS guest with 4 GiB and high RAM probe
+        run: AICORE_TEST_RAM=4G python3 tests/tcp_vm_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

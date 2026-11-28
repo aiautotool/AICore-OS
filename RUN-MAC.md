@@ -50,3 +50,7 @@ Restart `./aicore.sh ui` after updating Dev Control. Start the guest and click *
 ```sh
 curl -N "$BASE_URL/chat/completions" -H "Authorization: Bearer $AICORE_API_KEY" -H 'Content-Type: application/json' -d '{"model":"qwen3:0.6b","messages":[{"role":"user","content":"AI là gì?"}],"max_tokens":64,"stream":true}'
 ```
+
+## Dynamic RAM (v0.11 preview)
+
+Choose RAM (GiB) in Dev Control or `./aicore.sh rebuild --ram-gib 4`. Options: 1, 2, 4, 8, 16, 32, 64. See [RUN-MEMORY.md](RUN-MEMORY.md) for actual memory-map and high-page acceptance limits. Restart the host Dev Control after updating.

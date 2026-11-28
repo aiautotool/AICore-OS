@@ -32,7 +32,7 @@ def run(a,payload,n):
     with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
     log=ROOT/f'build/arm64/vm-{n}.log'
     with log.open('wb') as f:
-        proc=subprocess.Popen(command(ELF,payload,a.accel,n,port),stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+        proc=subprocess.Popen(command(ELF,payload,a.accel,n,port,ram_gib=a.ram_gib),stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
         try:
             deadline=time.monotonic()+120
             while True:
@@ -49,6 +49,8 @@ def run(a,payload,n):
             assert h['backend'] in ('ARM-DotProd','ARM-NEON'),h
             m,_,_=request(port,'/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m
             assert m['vmm_ready'] and m['heap_virtual_bytes']==32*1024*1024 and m['heap_allocated_bytes']==0,m
+            assert m['usable_bytes']==a.ram_gib*(1<<30) and m['allocator_capacity']==4096,m
+            if a.ram_gib>=4: assert m['high_test_address']>=1<<32,m
             print('PASS native ARM PMM/VMM',m)
             hw,_,_=request(port,'/system/hardware');assert hw['interrupt_ready'] and hw['breakpoints']==1 and hw['nic_ready'] and hw['tcp_connections']>=1 and hw['dhcp'] and hw['ip']=='10.0.2.15',hw
             print('PASS native ARM BRK exception return',hw)
@@ -77,7 +79,7 @@ def run(a,payload,n):
 def main():
     import os
     os.chdir(ROOT)
-    p=argparse.ArgumentParser();p.add_argument('--accel',choices=['tcg','hvf','kvm'],default='tcg');p.add_argument('--cores',default='1,2');p.add_argument('--tokens',type=int,default=4);p.add_argument('--timeout',type=int,default=900);p.add_argument('--official',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--accel',choices=['tcg','hvf','kvm'],default='tcg');p.add_argument('--cores',default='1,2');p.add_argument('--ram-gib',type=int,choices=[1,2,4,8,16,32,64],default=1);p.add_argument('--tokens',type=int,default=4);p.add_argument('--timeout',type=int,default=900);p.add_argument('--official',action='store_true');a=p.parse_args()
     if not 1<=a.tokens<=64:p.error('tokens 1..64 (reference endpoint limit)')
     if a.official:provision(REV);payload=PAYLOAD
     else:payload=fixture()

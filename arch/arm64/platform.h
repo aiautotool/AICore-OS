@@ -1,10 +1,9 @@
 #ifndef AICORE_ARM_PLATFORM_H
 #define AICORE_ARM_PLATFORM_H
 #include <stdint.h>
-/* QEMU virt launch contract: 1 GiB RAM; config and payload are loaded by host. */
+/* QEMU virt launch contract: config word 3 holds RAM GiB if FDT is absent. */
 #define ARM_CONFIG 0x41000000UL
 #define ARM_MODEL_BASE 0x42000000UL
-#define ARM_RAM_END 0x80000000UL
 #define ARM_UART 0x09000000UL
 #define ARM_MAGIC 0x41494337u
 static inline uint32_t arm_config(unsigned i){return ((volatile uint32_t*)ARM_CONFIG)[i];}

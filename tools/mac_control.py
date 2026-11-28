@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from run_arm64 import ROOT, ELF, command
+from run_arm64 import ROOT, ELF, command, RAM_GIB_CHOICES
 
 STATE = ROOT / '.aicore-mac'
 LOG = STATE / 'qemu.log'
@@ -146,10 +146,20 @@ def config(args, old):
     return dict(cores=args.cores if args.cores is not None else (old or {}).get('cores', 4),
                 port=args.port if args.port is not None else (old or {}).get('port', 8080),
                 accel=args.accel if args.accel is not None else (old or {}).get('accel', 'hvf'),
+                ram_gib=args.ram_gib if args.ram_gib is not None else (old or {}).get('ram_gib', 1),
                 payload=args.payload if args.payload is not None else (old or {}).get('payload'))
 
 
+def check_ram(cfg):
+    ram=cfg.get('ram_gib',1)
+    if type(ram) is not int or ram not in RAM_GIB_CHOICES: raise RuntimeError('Invalid RAM size')
+    if sys.platform=='darwin':
+        total=int(subprocess.check_output(['sysctl','-n','hw.memsize'],text=True))
+        if (ram+2)*(1<<30)>total: raise RuntimeError('Leave at least 2 GiB for macOS; select smaller guest RAM.')
+
+
 def start(cfg, prepared=None):
+    check_ram(cfg)
     if current():
         raise RuntimeError('Already running. Use restart or rebuild.')
     require_mac(cfg['accel'])
@@ -161,9 +171,9 @@ def start(cfg, prepared=None):
         except OSError as e:
             raise RuntimeError(f"Port {cfg['port']} unavailable; choose --port 8081. No other process was stopped.") from e
     payload = prepared if prepared is not None else prepare(cfg['payload'])
-    cmd = command(ELF, payload, cfg['accel'], cfg['cores'], cfg['port'])
+    cmd = command(ELF, payload, cfg['accel'], cfg['cores'], cfg['port'], ram_gib=cfg.get('ram_gib',1))
     d = Path(tempfile.mkdtemp(prefix='aicore-qmp-', dir='/tmp'))
-    s = dict(cfg, socket=str(d / 'qmp.sock'), name='aicore-' + uuid.uuid4().hex)
+    s = dict(cfg, ram_gib=cfg.get('ram_gib',1), socket=str(d / 'qmp.sock'), name='aicore-' + uuid.uuid4().hex)
     cmd += ['-name', s['name'], '-qmp', 'unix:' + s['socket'] + ',server=on,wait=off']
     p = None
     try:
@@ -227,6 +237,7 @@ def main():
     parser.add_argument('action', nargs='?', default='help', choices=['help','build','start','stop','restart','rebuild','status','health','logs','open'])
     parser.add_argument('--cores', type=int, choices=range(1,9))
     parser.add_argument('--port', type=int, metavar='PORT')
+    parser.add_argument('--ram-gib',type=int,choices=RAM_GIB_CHOICES)
     parser.add_argument('--accel', choices=['hvf','tcg'])
     parser.add_argument('--payload', help='Optional prepacked AQW/ATK1 RAM payload instead of official provisioning')
     a = parser.parse_args()
@@ -236,7 +247,7 @@ def main():
     if a.action == 'logs':
         if not LOG.exists(): raise RuntimeError('No VM log yet')
         subprocess.run(['tail', '-n', '80', '-f', str(LOG)], check=True); return
-    if a.action not in ('start','restart','rebuild') and any(v is not None for v in (a.cores,a.port,a.accel,a.payload)):
+    if a.action not in ('start','restart','rebuild') and any(v is not None for v in (a.cores,a.port,a.accel,a.payload,a.ram_gib)):
         parser.error('Launch options apply to start, restart or rebuild only')
     with locked():
         s = current()
@@ -252,11 +263,13 @@ def main():
         else:
             cfg = config(a,s)
             require_mac(cfg['accel'])
+            check_ram(cfg)
             if a.action == 'start': start(cfg)
             else:
                 if a.action == 'rebuild': build()
                 if not ELF.is_file(): raise RuntimeError('Build kernel first')
                 payload = prepare(cfg['payload'])
+                if payload.stat().st_size >= cfg['ram_gib']*(1<<30)-(32<<20): raise RuntimeError('Model payload exceeds guest RAM')
                 stop(s)
                 start(cfg, payload)
 

@@ -20,5 +20,12 @@ int main(void){
     for(unsigned i=0;i<PMM_MAX_RANGES-1;i++)assert(pmm_free(&p,big.base+i*PMM_PAGE,1));
     assert(p.n==1&&pmm_stats(&p).free==big.length);invariant();
     puts("PASS descriptor limit fails safely and recovers");
+    static PmmRange expanded[4096];PmmRegion high[]={{0x100000,0x200000,1},{1ULL<<32,64ULL<<30,1}};
+    assert(pmm_init(&p,high,2,0,128ULL<<30));assert(pmm_expand(&p,expanded,4096));
+    uint64_t h=pmm_alloc_between(&p,2,(1ULL<<32)+4096,128ULL<<30);assert(h==(1ULL<<32)+4096);assert(pmm_free(&p,h,2));
+    assert(!pmm_alloc_between(&p,513,0,1ULL<<32));
+    for(unsigned i=0;i<2048;i++)assert(pmm_alloc_between(&p,1,1ULL<<32,128ULL<<30)==(1ULL<<32)+i*PMM_PAGE);
+    for(unsigned i=0;i<2048;i++)assert(pmm_free(&p,(1ULL<<32)+i*PMM_PAGE,1));
+    assert(p.n==2&&pmm_stats(&p).free==high[0].length+high[1].length);invariant();puts("PASS 64 GiB high range, bounded DMA allocations, 2048 live extents and coalescing");
     return 0;
 }

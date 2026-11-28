@@ -21,7 +21,10 @@ entry:
     jne fail
     test $1,%cx
     jz fail
-    # Three 32 KiB reads, each within a physical 64 KiB boundary.
+    # Four 32 KiB reads, each within a physical 64 KiB boundary.
+    call read_chunk
+    addw $0x800,dap+6
+    addl $64,dap+8
     call read_chunk
     addw $0x800,dap+6
     addl $64,dap+8

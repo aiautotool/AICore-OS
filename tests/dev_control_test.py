@@ -78,9 +78,15 @@ class DevTest(unittest.TestCase):
         self.assertEqual(self.post({'action':'rebuild','cores':4,'port':8080,'accel':'hvf','publish':True})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],1)
         self.assertIn('no tunnel',self.wait_job()['action_log'])
         self.assertEqual(self.calls[-1],[str(d.ROOT/'aicore.sh'),'rebuild','--cores','4','--port','8080','--accel','hvf'])
+    def test_ram_validation(self):
+        for bad in (0,3,65,True,'8'):
+            self.assertEqual(self.post({'action':'rebuild','cores':4,'port':8080,'accel':'hvf','ram_gib':bad})[0],400)
+        for ram in (1,2,4,8,16,32,64):
+            args=d.command({'action':'rebuild','cores':4,'port':8080,'accel':'hvf','ram_gib':ram},self.port)
+            self.assertEqual(args[-2:],['--ram-gib',str(ram)])
     def test_metadata_minimization(self):
         (self.state/'instance.json').write_text(json.dumps({'pid':42,'cores':8,'port':8080,'accel':'hvf','socket':'private','name':'secret','payload':'private'}))
-        s=self.request('GET','/api/state')[1];self.assertEqual(s['instance'],{'pid':42,'cores':8,'port':8080,'accel':'hvf'})
+        s=self.request('GET','/api/state')[1];self.assertEqual(s['instance'],{'pid':42,'cores':8,'port':8080,'accel':'hvf','ram_gib':1})
         (self.state/'qemu.log').write_text('a'*40000);self.assertEqual(len(self.request('GET','/api/state')[1]['qemu_log']),32768)
 
 if __name__=='__main__':unittest.main(verbosity=2)

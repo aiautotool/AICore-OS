@@ -7,6 +7,7 @@
 #include "pool.h"
 #include "tokenizer.h"
 #include "pmm.h"
+#include "physical.h"
 #include "vmm.h"
 #include "interrupt.h"
 #include "discovery.h"
@@ -53,12 +54,9 @@ static char *word(char **p){while(**p==' ')++*p;if(!**p)return 0;char *s=*p;whil
 /* Experimental direct-RAM model handoff, no disk driver or guest copy. */
 #ifdef __aarch64__
 #define MODEL_BASE ((uintptr_t)ARM_MODEL_BASE)
-#define MAP_END ((uintptr_t)ARM_RAM_END)
 #else
 #define MODEL_BASE ((uintptr_t)0x1000000)
-#define MAP_END ((uintptr_t)0x40000000)
 #endif
-typedef struct __attribute__((packed)){uint64_t base,len;uint32_t type,attr;} E820;
 static QWModel live_model;
 static QWState live_state;
 static void *live_work;
@@ -72,26 +70,8 @@ PmmStats rest_memory_stats(void){return pmm_stats(&memory);}
 int rest_memory_ok(void){return memory_ok;}
 static int decimal(const char*s,unsigned*out){if(!s||!*s)return 0;unsigned v=0;while(*s){unsigned d=(unsigned)(*s++-'0');if(d>9||v>(0xffffffffu-d)/10)return 0;v=v*10+d;}*out=v;return 1;}
 static void putnum(unsigned v){char b[10];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v);while(n)put(b[--n]);}
-#ifdef __aarch64__
-static uintptr_t ram_end(uintptr_t base){return arm_config_ok()&&base>=MODEL_BASE&&base<MAP_END?MAP_END:0;}
-#else
-static uintptr_t ram_end(uintptr_t base){unsigned n=*(volatile uint16_t*)0x4ff0;const volatile E820 *map=(const volatile E820*)0x5000;if(n>64)return 0;uintptr_t end=0;for(unsigned i=0;i<n;i++){uint64_t b=map[i].base,len=map[i].len;if(map[i].type==1&&(map[i].attr&1)&&b<=base&&len>base-b){uint64_t e=b+len;if(e<b)continue;if(e>MAP_END)e=MAP_END;if(e>end)end=(uintptr_t)e;}}/* Reject any overlapping reserved region, even within an available span. */for(unsigned i=0;i<n;i++){uint64_t b=map[i].base,len=map[i].len,e=b+len;if((map[i].type!=1||!(map[i].attr&1))&&len&&e>=b&&b<end&&e>base){if(b<=base)return 0;end=(uintptr_t)b;}}return end;}
-#endif
-/* Limit allocations to RAM mapped by current boot code. Keep all bootstrap
-   structures below MODEL_BASE reserved, including stacks and page tables. */
-static int memory_init(void){
-#ifdef __aarch64__
-    PmmRegion r={0x40000000ULL,ARM_RAM_END-0x40000000ULL,1};
-    if(!arm_config_ok()||!pmm_init(&memory,&r,1,0x40000000ULL,MAP_END))return 0;
-#else
-    unsigned n=*(volatile uint16_t*)0x4ff0;
-    const volatile E820 *map=(const volatile E820*)0x5000;
-    PmmRegion r[64];if(!n||n>64)return 0;
-    for(unsigned i=0;i<n;i++)r[i]=(PmmRegion){map[i].base,map[i].len,map[i].type==1&&(map[i].attr&1)};
-    if(!pmm_init(&memory,r,n,0x100000,MAP_END))return 0;
-#endif
-    return pmm_reserve(&memory,0,MODEL_BASE)&&pmm_selftest(&memory);
-}
+static uintptr_t ram_end(uintptr_t base){return base==MODEL_BASE?physical_model_end():0;}
+static int memory_init(void){return physical_init(&memory,MODEL_BASE);}
 static void load_qwen(char *p){live_cap=0;tokenizer.h=0;if(live_pages){if(!pmm_free(&memory,(uintptr_t)live_work,live_pages)){memory_ok=0;return;}live_pages=0;}unsigned cap;if(!decimal(word(&p),&cap)||word(&p)||!cap||cap>32768){print("Usage: qload CONTEXT\n");return;}uintptr_t end=ram_end(MODEL_BASE);if(!memory_ok||end<MODEL_BASE+16){print("No configured RAM range for model.\n");return;}const uint64_t *h=(const uint64_t*)MODEL_BASE;uint64_t size=h[1];if(h[0]!=0x314d415257514341ull||size>end-MODEL_BASE-16||size<32){print("No valid RAM payload. Use QEMU loader.\n");return;}if(!qw_open(&live_model,(const void*)(MODEL_BASE+16),(size_t)size)){print("Invalid AQW model.\n");return;}uintptr_t tail=(MODEL_BASE+16+(uintptr_t)size+3)&~(uintptr_t)3;
 if(tail<=end&&end-tail>=4&&*(const uint32_t*)tail==0x314b5441u){if(!tok_open(&tokenizer,(const void*)tail,end-tail)||tokenizer.h[2]>live_model.c.vocab){tokenizer.h=0;print("Invalid tokenizer payload.\n");return;}tail+=tokenizer.size;}
 /* Pin the immutable RAM payload; workspace/KV/logits are PMM allocations. */
@@ -127,7 +107,7 @@ return active_dot==dot_vnni?"AVX-VNNI":active_dot==dot_avx2?"AVX2":"scalar";
 #define ARCH_REST "COM2 HTTP ready (host TCP serial transport)."
 #define ARCH_HALT "cli; hlt"
 #endif
-void kmain(void){serial_init();rest_init();int irq=interrupt_init();hardware_discover();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();memory_ok=memory_init();boot_ok=a&&bq&&q&&sm&&memory_ok&&irq!=0;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print(irq>0?"Interrupt selftest: PASS\n":irq<0?"Interrupt selftest: SKIP (host harness)\n":"Interrupt selftest: FAIL\n");if(memory_ok&&!live_cap&&disk_load())print("Model loaded from AICFS disk\n");if(memory_ok)nic_init(&memory);if(nic_ready())print("Native TCP HTTP ready on guest port 8080\n");print("REST: " ARCH_REST "\nType help.\n");
+void kmain(void){serial_init();rest_init();int irq=interrupt_init();memory_ok=memory_init();hardware_discover();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();boot_ok=a&&bq&&q&&sm&&memory_ok&&irq!=0;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print(irq>0?"Interrupt selftest: PASS\n":irq<0?"Interrupt selftest: SKIP (host harness)\n":"Interrupt selftest: FAIL\n");if(memory_ok&&!live_cap&&disk_load())print("Model loaded from AICFS disk\n");if(memory_ok&&!physical_probe(&memory)){memory_ok=0;boot_ok=0;print("High RAM selftest: FAIL\n");}else if(physical_high_test())print("High RAM selftest: PASS\n");if(memory_ok)nic_init(&memory);if(nic_ready())print("Native TCP HTTP ready on guest port 8080\n");print("REST: " ARCH_REST "\nType help.\n");
 #ifdef __aarch64__
 if(!boot_ok){live_cap=0;tokenizer.h=0;}
 if(arm_api_mode()){for(;;){nic_poll();tcp_service();if(!arm_network_mode())rest_poll();arm_yield();}}

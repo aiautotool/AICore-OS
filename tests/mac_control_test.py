@@ -41,7 +41,7 @@ class ControlTest(unittest.TestCase):
         self.addCleanup(self.cleanup)
         self.addCleanup(patch.stopall)
         patch.multiple(m, STATE=self.state, LOG=self.state/'qemu.log', META=self.state/'instance.json', ELF=self.elf).start()
-        def mock_cmd(*args): return [sys.executable,str(self.mock)]
+        def mock_cmd(*args,**kwargs): return [sys.executable,str(self.mock)]
         patch.object(m,'command',side_effect=mock_cmd).start()
         real_popen = subprocess.Popen
         def popen(cmd,*args,**kwargs):

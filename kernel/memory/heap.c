@@ -9,11 +9,11 @@ static void flush(void){uintptr_t cr3;__asm__ volatile("mov %%cr3,%0; mov %0,%%c
 /* 1=actual kernel test passed, 0=failure, -1=hosted harness (no page tables). */
 int kernel_heap_init(Pmm*p){
 #ifdef __aarch64__
-    if(!vmm_init(&heap,p,&arm_l1[2],1,1,flush))return 0;
+    if(!vmm_init(&heap,p,&arm_l1[VMM_BASE>>30],1,1,flush))return 0;
 #else
     unsigned short cs;__asm__ volatile("mov %%cs,%0":"=r"(cs));if(cs&3)return -1;
     unsigned lo,hi;__asm__ volatile("rdmsr":"=a"(lo),"=d"(hi):"c"(0xc0000080));(void)hi;
-    if(!vmm_init(&heap,p,(volatile uint64_t*)0x2010,0,!!(lo&(1<<11)),flush))return 0;
+    if(!vmm_init(&heap,p,(volatile uint64_t*)(0x2000+8*(VMM_BASE>>30)),0,!!(lo&(1<<11)),flush))return 0;
 #endif
     if(vmm_selftest(&heap,1))return 1;
     heap.ready=0;return 0;

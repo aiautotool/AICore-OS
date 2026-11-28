@@ -43,6 +43,7 @@ class ControlTest(unittest.TestCase):
         patch.multiple(m, STATE=self.state, LOG=self.state/'qemu.log', META=self.state/'instance.json', ELF=self.elf).start()
         def mock_cmd(*args,**kwargs): return [sys.executable,str(self.mock)]
         patch.object(m,'command',side_effect=mock_cmd).start()
+        patch("storage_image.model_disk",return_value=self.payload).start()
         real_popen = subprocess.Popen
         def popen(cmd,*args,**kwargs):
             if '-qmp' in cmd:

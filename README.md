@@ -80,3 +80,5 @@ Run `./aicore.sh ui` to open the local Dev Control dashboard (port 8765). Build,
 ## v0.10 native network preview
 
 See [RUN-NET.md](RUN-NET.md). Default Mac launcher uses ARM VirtIO-MMIO Net and guest IPv4/TCP/HTTP; legacy UART HTTP remains an opt-in diagnostic. Not yet physical-LAN or production TCP acceptance.
+
+Native storage preview: [RUN-STORAGE.md](RUN-STORAGE.md).

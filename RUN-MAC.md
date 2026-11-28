@@ -54,3 +54,7 @@ curl -N "$BASE_URL/chat/completions" -H "Authorization: Bearer $AICORE_API_KEY" 
 ## Dynamic RAM (v0.11 preview)
 
 Choose RAM (GiB) in Dev Control or `./aicore.sh rebuild --ram-gib 4`. Options: 1, 2, 4, 8, 16, 32, 64. See [RUN-MEMORY.md](RUN-MEMORY.md) for actual memory-map and high-page acceptance limits. Restart the host Dev Control after updating.
+
+## Persistent model disk (storage preview)
+
+See [RUN-STORAGE.md](RUN-STORAGE.md). The storage branch changes the default Mac launch from RAM injection to read-only VirtIO Block and reuses the generated AICFS image. Initial host provisioning is still required.

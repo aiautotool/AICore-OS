@@ -39,7 +39,7 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/ata.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 build/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | build
 	$(CC) $(CFLAGS) -mgeneral-regs-only -Os -c $< -o $@
 build/interrupt_asm.o: arch/x86_64/interrupt.S | build
@@ -48,7 +48,13 @@ build/discovery.o: drivers/firmware/discovery.c drivers/firmware/discovery.h | b
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/pci.o: drivers/pci/pci.c drivers/firmware/discovery.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/storage.o: fs/storage.c fs/storage.h fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/vfs.o: fs/vfs.c fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/nvme.o: drivers/storage/nvme.c fs/storage.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/virtio_blk.o: drivers/storage/virtio_blk.c fs/vfs.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/ata.o: drivers/storage/ata.c fs/vfs.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
@@ -150,3 +156,11 @@ net-test: | build
 physical-test: | build
 	$(CC) -O2 -std=c11 -Wall -Wextra $(INCLUDES) tests/physical_test.c kernel/memory/physical.c kernel/memory/pmm.c drivers/firmware/discovery.c -o build/physical-test
 	./build/physical-test
+
+.PHONY: storage-test
+storage-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/storage_test.c fs/storage.c -o build/storage-test
+	python3 -c 'from pathlib import Path; Path("build/storage-payload").write_bytes(bytes(i%251 for i in range(1536))); Path("build/storage-test.img").unlink(missing_ok=True)'
+	python3 tools/fat_model_disk.py build/storage-payload build/storage-test.img
+	./build/storage-test build/storage-test.img
+	python3 tests/storage_image_test.py

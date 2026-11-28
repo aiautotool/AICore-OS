@@ -171,7 +171,9 @@ def start(cfg, prepared=None):
         except OSError as e:
             raise RuntimeError(f"Port {cfg['port']} unavailable; choose --port 8081. No other process was stopped.") from e
     payload = prepared if prepared is not None else prepare(cfg['payload'])
-    cmd = command(ELF, payload, cfg['accel'], cfg['cores'], cfg['port'], ram_gib=cfg.get('ram_gib',1))
+    from storage_image import model_disk
+    disk = model_disk(payload)
+    cmd = command(ELF, None, cfg['accel'], cfg['cores'], cfg['port'], ram_gib=cfg.get('ram_gib',1), disk=disk)
     d = Path(tempfile.mkdtemp(prefix='aicore-qmp-', dir='/tmp'))
     s = dict(cfg, ram_gib=cfg.get('ram_gib',1), socket=str(d / 'qmp.sock'), name='aicore-' + uuid.uuid4().hex)
     cmd += ['-name', s['name'], '-qmp', 'unix:' + s['socket'] + ',server=on,wait=off']
@@ -270,6 +272,8 @@ def main():
                 if not ELF.is_file(): raise RuntimeError('Build kernel first')
                 payload = prepare(cfg['payload'])
                 if payload.stat().st_size >= cfg['ram_gib']*(1<<30)-(32<<20): raise RuntimeError('Model payload exceeds guest RAM')
+                from storage_image import model_disk
+                model_disk(payload)  # validate/provision before stopping old VM
                 stop(s)
                 start(cfg, payload)
 

@@ -26,7 +26,7 @@ try:
             assert page.locator('#arch').inner_text()=='x86_64';assert page.locator('#ready').inner_text()=='Ready';assert page.locator('#memoryRows').inner_text().find('MiB')>=0;assert page.locator('#error').inner_text()==''
             page.screenshot(path='build/webui-overview.png',full_page=True)
             page.get_by_role('button',name='Models',exact=True).click();assert 'qwen3:0.6b' in page.locator('#models').inner_text()
-            page.get_by_role('button',name='Hardware',exact=True).click();assert 'Serial (preview)' in page.locator('#driverRows').inner_text()
+            page.get_by_role('button',name='Hardware',exact=True).click();assert 'Legacy serial HTTP diagnostic mode' in page.locator('#transportNotice').inner_text();assert 'serial' in page.locator('#runtimeRows').inner_text()
             page.get_by_role('button',name='Chat',exact=True).click();page.locator('#prompt').fill('AI là gì?');page.locator('#maxTokens').select_option('64');page.locator('#send').click();page.wait_for_function("document.querySelector('#chatState').textContent.startsWith('Finished:')",timeout=20000);assert page.locator('#answer').inner_text()=='A'*64
             assert 'First text' in page.locator('#chatState').inner_text();page.screenshot(path='build/webui-chat.png',full_page=True)
             page.locator('#mode').select_option('json');page.locator('#send').click();page.wait_for_function("document.querySelector('#chatState').textContent.includes('64 output tokens')",timeout=20000);assert page.locator('#answer').inner_text()=='A'*64

@@ -13,4 +13,8 @@ if [[ "${1:-help}" == setup ]]; then
   exit 0
 fi
 if [[ -x .venv-arm/bin/python ]]; then PY=.venv-arm/bin/python; else PY=python3; fi
+if [[ "${1:-}" == ui ]]; then
+  shift
+  exec "$PY" tools/dev_control.py "$@"
+fi
 exec "$PY" tools/mac_control.py "$@"

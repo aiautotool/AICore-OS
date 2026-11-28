@@ -72,3 +72,7 @@ GitHub Actions workflow: `.github/workflows/qwen3-vm-acceptance.yml`. Run manual
 ### macOS one-command control
 
 See [RUN-MAC.md](RUN-MAC.md) for `./aicore.sh setup`, `rebuild`, `start`, `stop`, `status`, `health`, `logs` and `open` on Apple Silicon.
+
+### Mac browser development control
+
+Run `./aicore.sh ui` to open the local Dev Control dashboard (port 8765). Build, rebuild, start, stop, restart and inspect logs without typing shell commands. See [RUN-MAC.md](RUN-MAC.md). This is host-only; the embedded OS WebUI remains separate.

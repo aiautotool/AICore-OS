@@ -20,3 +20,14 @@ Default HVF, 4 vCPUs, port 8080, 1 GiB guest RAM. Start/restart/rebuild accept `
 The controller starts QEMU directly in a detached session, keeps process metadata/logs under `.aicore-mac/` (ignored by Git), and identifies the VM via a private Unix QMP socket and random VM name. It uses QMP quit, not killall or arbitrary PID signals. Conflicting port, lock, identity mismatch or inaccessible live QMP cause a safe error. It will not manage existing unmanaged VMs. QMP running only proves the hypervisor is running, not that the guest or model is ready. `health` checks readiness on demand; do not run while the browser is sending requests because HTTP still uses one PL011 serial channel. Logs contain host QEMU diagnostics; ARM HTTP mode suppresses guest console logs. There is no native LAN/TLS/authentication; use loopback only.
 
 Test: `bash -n aicore.sh; python3 tests/mac_control_test.py`. The tests use a mock QMP peer on Linux, not QEMU or Apple HVF. Actual Mac execution remains to be verified.
+
+## Browser Dev Control
+
+```sh
+./aicore.sh ui               # opens http://127.0.0.1:8765/ on macOS
+./aicore.sh ui --port 8766    # optional alternate host control port
+```
+
+Keep the control terminal open. Use Setup (first install), Build, Start, Rebuild & Start, Restart, Stop, Status, or Health directly in the browser, with core count, guest port and HVF/TCG selectors. Action output and QEMU log tails refresh while an action runs. Use **Mở OS WebUI** to switch to the actual kernel dashboard. Only one action runs per controller, and the existing shell controller also locks VM lifecycle actions across invocations. State metadata is not a verified liveness check: use Status for QMP confirmation, Health for guest readiness (only when not chatting). Rebuild retains model cache and does not stop an existing VM on compile failure; no automatic rollback after startup failure. The UI uses the official model provisioner by default; custom `--payload` configurations remain available via CLI (restart/rebuild retain existing configured payload).
+
+This is a separate, local development web server implemented with Python's standard library, **not** part of the guest OS. It must be alive before the guest can be built or started and stays available after the guest stops. Guest WebUI remains native at port 8080 (or configured guest port). No OS kernel changes and no host inference. The control server binds only 127.0.0.1; it checks Host, Origin and a random control token, rejects arbitrary commands/arguments, and has no CORS. It is not designed to be exposed via a proxy or network. Ctrl-C closes the controller without stopping the VM; an active action may finish before the controller process exits. The UI polls only host state/logs, not the guest serial channel. `python3 tests/dev_control_test.py` tests real HTTP requests with a mock runner; actual HVF execution and browser rendering on Mac require local acceptance.

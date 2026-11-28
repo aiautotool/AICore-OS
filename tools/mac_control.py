@@ -223,7 +223,7 @@ def health(s):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Run ./aicore.sh setup once on Mac. Health is manual; avoid during chat.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Run ./aicore.sh setup once on Mac. Browser control: ./aicore.sh ui. Health is manual; avoid during chat.')
     parser.add_argument('action', nargs='?', default='help', choices=['help','build','start','stop','restart','rebuild','status','health','logs','open'])
     parser.add_argument('--cores', type=int, choices=range(1,9))
     parser.add_argument('--port', type=int, metavar='PORT')

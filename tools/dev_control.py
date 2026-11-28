@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Loopback-only browser controller for aicore.sh; never runs in the guest."""
+import argparse
+import json
+import os
+import secrets
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from mac_control import ROOT, STATE, LOG, META
+
+ASSETS = ROOT / 'tools/devui'
+ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','status','health'))
+LAUNCH = frozenset(('start','restart','rebuild'))
+
+
+def tail(path):
+    try:
+        with path.open('rb') as f:
+            f.seek(max(0, f.seek(0, 2) - 32768))
+            return f.read().decode('utf-8', errors='replace')
+    except FileNotFoundError:
+        return ''
+
+
+def command(data, port):
+    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel'}:
+        raise ValueError('Unknown request fields')
+    a = data.get('action')
+    if not isinstance(a, str) or a not in ACTIONS:
+        raise ValueError('Unknown action')
+    args = [str(ROOT/'aicore.sh'), a]
+    if a in LAUNCH:
+        c,p,k = data.get('cores'),data.get('port'),data.get('accel')
+        if type(c) is not int or not 1 <= c <= 8 or type(p) is not int or not 1 <= p <= 65535 or p == port or k not in ('hvf','tcg'):
+            raise ValueError('Invalid launch configuration (guest and control ports must differ)')
+        args += ['--cores',str(c),'--port',str(p),'--accel',k]
+    elif set(data) != {'action'}:
+        raise ValueError('Options apply only to start/restart/rebuild')
+    return args
+
+
+class Control:
+    def __init__(self, port, state=STATE, runner=subprocess.run):
+        self.port=port; self.state=state; self.runner=runner
+        self.token=secrets.token_urlsafe(32); self.lock=threading.Lock()
+        self.job=None; self.log=state/'dev-action.log'
+        state.mkdir(mode=0o700,exist_ok=True)
+
+    def submit(self,data):
+        args=command(data,self.port)
+        with self.lock:
+            if self.job and self.job['running']:
+                return False
+            self.job={'action':data['action'],'running':True,'exit_code':None,'started':time.time()}
+            self.log.write_text('> '+ ' '.join(args[1:])+'\n')
+            threading.Thread(target=self.run,args=(args,),daemon=False).start()
+            return True
+
+    def run(self,args):
+        code=1
+        try:
+            with self.log.open('ab') as f:
+                result=self.runner(args,cwd=ROOT,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONUNBUFFERED':'1'},check=False)
+                code=result.returncode
+        except Exception as e:
+            with self.log.open('a') as f: f.write('\nControl error: '+str(e)+'\n')
+        finally:
+            with self.lock:
+                self.job.update(running=False,exit_code=code,finished=time.time())
+
+    def snapshot(self):
+        with self.lock:
+            job=dict(self.job) if self.job else None
+        try:
+            raw=json.loads((self.state/'instance.json').read_text())
+            instance={k:raw[k] for k in ('cores','port','accel','pid')}
+        except (OSError,ValueError,KeyError,TypeError): instance=None
+        return {'job':job,'instance':instance,'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version='AICoreDev/1'
+    def log_message(self,*args): pass
+    def response(self,code,body,kind='application/json; charset=utf-8'):
+        self.send_response(code); self.send_header('Content-Type',kind)
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers(); self.wfile.write(body)
+    def send_json(self,code,value): self.response(code,json.dumps(value).encode())
+    def valid_host(self):
+        return self.headers.get_all('Host')==[f'127.0.0.1:{self.server.control.port}']
+    def do_GET(self):
+        if not self.valid_host(): return self.send_json(403,{'error':'Invalid Host'})
+        control=self.server.control
+        if self.path=='/api/state':
+            # Token also protects against cross-origin request forgery; never log it.
+            return self.send_json(200,{**control.snapshot(),'token':control.token})
+        files={'/':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
+        if self.path not in files: return self.send_json(404,{'error':'Not found'})
+        name,kind=files[self.path]; self.response(200,(ASSETS/name).read_bytes(),kind)
+    def do_POST(self):
+        c=self.server.control
+        if not self.valid_host() or self.headers.get_all('Origin')!=[f'http://127.0.0.1:{c.port}'] or not secrets.compare_digest(self.headers.get('X-AICore-Token','').encode(),c.token.encode()):
+            return self.send_json(403,{'error':'Invalid origin or control token'})
+        if self.path!='/api/action': return self.send_json(404,{'error':'Not found'})
+        if self.headers.get('Content-Type')!='application/json' or self.headers.get('Transfer-Encoding') or len(self.headers.get_all('Content-Length',[]))!=1:
+            return self.send_json(400,{'error':'JSON body required'})
+        try:
+            n=int(self.headers['Content-Length'])
+            if not 1<=n<=1024: raise ValueError('Invalid body size')
+            self.connection.settimeout(5)
+            data=json.loads(self.rfile.read(n))
+            if not c.submit(data): return self.send_json(409,{'error':'Another action is running'})
+        except (ValueError,TypeError,UnicodeError,OSError) as e: return self.send_json(400,{'error':str(e)})
+        self.send_json(202,{'accepted':True})
+
+
+def server(port,state=STATE,runner=subprocess.run):
+    http=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    http.control=Control(http.server_port,state,runner)
+    return http
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--port',type=int,default=8765,help='host control port, not guest API port')
+    p.add_argument('--no-open',action='store_true'); a=p.parse_args()
+    if not 1<=a.port<=65535:p.error('port must be 1..65535')
+    with server(a.port) as http:
+        url=f'http://127.0.0.1:{http.server_port}/'
+        print('AICore Mac Dev Control: '+url,flush=True)
+        print('Keep this terminal open. Ctrl-C closes control only; the VM is independent.',flush=True)
+        if not a.no_open and os.uname().sysname=='Darwin': subprocess.run(['open',url],check=False)
+        try: http.serve_forever()
+        except KeyboardInterrupt: pass
+
+if __name__=='__main__': main()

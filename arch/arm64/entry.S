@@ -87,4 +87,5 @@ arm_vectors:
 .endr
 .section .bss,"aw",%nobits
 .balign 4096
+.global arm_l1
 arm_l1: .skip 4096

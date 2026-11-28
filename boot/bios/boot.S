@@ -21,12 +21,23 @@ entry:
     jne fail
     test $1,%cx
     jz fail
+    # Three 32 KiB reads, each within a physical 64 KiB boundary.
+    call read_chunk
+    addw $0x800,dap+6
+    addl $64,dap+8
+    call read_chunk
+    addw $0x800,dap+6
+    addl $64,dap+8
+    call read_chunk
+    ljmp $0x1000,$0
+read_chunk:
+    movw $64,dap+2
     mov drive,%dl
     mov $dap,%si
     mov $0x42,%ah
     int $0x13
     jc fail
-    ljmp $0x1000,$0
+    ret
 fail:
     mov $msg,%si
 1:  lodsb
@@ -42,7 +53,7 @@ fail:
 .align 4
 dap:
     .byte 16,0
-    .word 120,0,0x1000
+    .word 64,0,0x1000
     .quad 1
 drive: .byte 0
 msg: .asciz "AICore: boot disk read failed"

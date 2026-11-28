@@ -16,6 +16,6 @@ Layout-only migration from v0.7-arm64 (5f94f20). No new runtime features. The gu
 | tests | Host reference, harnesses and VM acceptance |
 | tools | Host-only model preparation, launchers and compatibility test entrypoints |
 
-The PMM in `kernel/memory` is implemented; see its README for mapped-window and BSP-only limitations. All other directories containing only a README are reserved, not implemented. Model storage, native TCP/IP, UEFI and physical ARM boot are still missing. Runtime interfaces and model formats are unchanged.
+The PMM and VMM in `kernel/memory` are implemented; see its README for mapped-window and BSP-only limitations. All other directories containing only a README are reserved, not implemented. Model storage, native TCP/IP, UEFI and physical ARM boot are still missing. Runtime interfaces and model formats are unchanged.
 
 Build: `make all`, `make -f Makefile.arm64 arm64`. Tests: `make qwen-test rest-test chat-test`, `make vm-test`, `python3 tests/arm64_vm_test.py --cores 1,2,4`. Previous `tools/*_test.py` entrypoints remain available.

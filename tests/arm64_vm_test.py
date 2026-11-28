@@ -42,7 +42,8 @@ def run(a,payload,n):
             assert h['arch']=='arm64' and h['selftests'] and h['chat_ready'] and h['workers']==n,h
             assert h['backend'] in ('ARM-DotProd','ARM-NEON'),h
             m,_,_=request(port,'/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m
-            print('PASS native ARM PMM',m)
+            assert m['vmm_ready'] and m['heap_virtual_bytes']==32*1024*1024 and m['heap_allocated_bytes']==0,m
+            print('PASS native ARM PMM/VMM',m)
             print('PASS native ARM boot and selftests',json.dumps(h),flush=True)
             body={'model':'qwen3:0.6b','messages':[{'role':'user','content':'AI là gì?'}],'max_tokens':a.tokens}
             out,ts,te=request(port,'/v1/chat/completions',body,a.timeout)

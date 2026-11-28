@@ -7,6 +7,7 @@
 #include "pool.h"
 #include "tokenizer.h"
 #include "pmm.h"
+#include "vmm.h"
 static Tok tokenizer;
 static Dot32 active_dot;
 static QWModel qw_test_model;
@@ -106,7 +107,7 @@ return active_dot==dot_vnni?"AVX-VNNI":active_dot==dot_avx2?"AVX2":"scalar";
 #define ARCH_REST "COM2 HTTP ready (host TCP serial transport)."
 #define ARCH_HALT "cli; hlt"
 #endif
-void kmain(void){serial_init();rest_init();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();memory_ok=memory_init();boot_ok=a&&bq&&q&&sm&&memory_ok;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}print("REST: " ARCH_REST "\nType help.\n");
+void kmain(void){serial_init();rest_init();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();memory_ok=memory_init();boot_ok=a&&bq&&q&&sm&&memory_ok;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print("REST: " ARCH_REST "\nType help.\n");
 #ifdef __aarch64__
 if(!boot_ok){live_cap=0;tokenizer.h=0;}
 if(arm_api_mode()){for(;;){rest_poll();arm_yield();}}

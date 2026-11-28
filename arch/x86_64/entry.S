@@ -79,8 +79,21 @@ protected:
     mov %eax,%cr4
     mov $0x1000,%eax
     mov %eax,%cr3
-    mov $0xc0000080,%ecx
+    # Enable NX only if supported. Heap aliases can then be non-executable.
+    mov $0x80000000,%eax
+    cpuid
+    cmp $0x80000001,%eax
+    jb 5f
+    mov $0x80000001,%eax
+    cpuid
+    and $0x100000,%edx
+    shr $9,%edx
+    mov %edx,%esi
+    jmp 6f
+5:  xor %esi,%esi
+6:  mov $0xc0000080,%ecx
     rdmsr
+    or %esi,%eax
     or $0x100,%eax
     wrmsr
     mov %cr0,%eax

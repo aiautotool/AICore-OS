@@ -12,8 +12,17 @@ from pathlib import Path
 from mac_control import ROOT, STATE, LOG, META
 
 ASSETS = ROOT / 'tools/devui'
-ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','status','health'))
-LAUNCH = frozenset(('start','restart','rebuild'))
+ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','update-rebuild','status','health'))
+LAUNCH = frozenset(('start','restart','rebuild','update-rebuild'))
+
+
+def source_info():
+    def read(*args):
+        try:
+            r=subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True, timeout=2)
+            return r.stdout.strip() if r.returncode==0 else None
+        except (OSError, subprocess.TimeoutExpired): return None
+    return {'branch':read('branch','--show-current'),'commit':read('rev-parse','--short','HEAD'),'fetched':read('rev-parse','--short','refs/remotes/origin/dev-latest')}
 
 
 def tail(path):
@@ -38,7 +47,7 @@ def command(data, port):
             raise ValueError('Invalid launch configuration (guest and control ports must differ)')
         args += ['--cores',str(c),'--port',str(p),'--accel',k]
     elif set(data) != {'action'}:
-        raise ValueError('Options apply only to start/restart/rebuild')
+        raise ValueError('Options apply only to start/restart/rebuild/update-rebuild')
     return args
 
 
@@ -78,7 +87,7 @@ class Control:
             raw=json.loads((self.state/'instance.json').read_text())
             instance={k:raw[k] for k in ('cores','port','accel','pid')}
         except (OSError,ValueError,KeyError,TypeError): instance=None
-        return {'job':job,'instance':instance,'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
+        return {'job':job,'instance':instance,'source':source_info(),'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
 
 
 class Handler(BaseHTTPRequestHandler):

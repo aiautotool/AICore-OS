@@ -1,7 +1,7 @@
 name: AICore ARM64 VM acceptance
 on:
   push:
-    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix]
+    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix, dev-latest]
   pull_request:
   workflow_dispatch:
     inputs:

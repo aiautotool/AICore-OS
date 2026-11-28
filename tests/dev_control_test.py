@@ -46,7 +46,7 @@ class DevTest(unittest.TestCase):
             time.sleep(.02)
         self.fail('job not finished')
     def test_assets_and_security(self):
-        for url,marker in [('/',b'Rebuild & Start'),('/app.js',b'/api/action'),('/style.css',b'--accent')]:
+        for url,marker in [('/',b'Update & Rebuild'),('/app.js',b'/api/action'),('/style.css',b'--accent')]:
             status,body,h=self.request('GET',url);self.assertEqual(status,200);self.assertIn(marker,body);self.assertIn("frame-ancestors 'none'",h['Content-Security-Policy']);self.assertIsNone(h.get('Access-Control-Allow-Origin'))
         self.assertEqual(self.request('GET','/api/state',headers={'Host':'evil.test'})[0],403)
         self.assertEqual(self.post({'action':'stop'},Origin='https://evil.test')[0],403)
@@ -63,6 +63,11 @@ class DevTest(unittest.TestCase):
         self.assertEqual(self.calls[0],[str(d.ROOT/'aicore.sh'),'rebuild','--cores','4','--port','8080','--accel','hvf'])
         self.assertEqual(self.post({'action':'health'})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],1)
         self.assertEqual(self.post({'action':'stop'})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],0)
+    def test_update_rebuild_action(self):
+        self.release.set()
+        self.assertEqual(self.post({'action':'update-rebuild','cores':4,'port':8080,'accel':'hvf'})[0],202)
+        self.assertEqual(self.wait_job()['job']['exit_code'],0)
+        self.assertEqual(self.calls[0],[str(d.ROOT/'aicore.sh'),'update-rebuild','--cores','4','--port','8080','--accel','hvf'])
     def test_metadata_minimization(self):
         (self.state/'instance.json').write_text(json.dumps({'pid':42,'cores':8,'port':8080,'accel':'hvf','socket':'private','name':'secret','payload':'private'}))
         s=self.request('GET','/api/state')[1];self.assertEqual(s['instance'],{'pid':42,'cores':8,'port':8080,'accel':'hvf'})

@@ -17,4 +17,8 @@ if [[ "${1:-}" == ui ]]; then
   shift
   exec "$PY" tools/dev_control.py "$@"
 fi
+if [[ "${1:-}" == update-rebuild ]]; then
+  shift
+  exec "$PY" tools/update_control.py "$@"
+fi
 exec "$PY" tools/mac_control.py "$@"

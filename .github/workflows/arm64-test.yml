@@ -1,7 +1,7 @@
 name: AICore ARM64 VM acceptance
 on:
   push:
-    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix, dev-latest, v0.10-public-api, v0.11-dynamic-memory, v0.11-native-storage, v0.12-gguf]
+    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix, dev-latest, v0.10-public-api, v0.11-dynamic-memory, v0.11-native-storage, v0.12-gguf, v0.12-gguf-chat]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -23,7 +23,7 @@ jobs:
           sudo apt-get install -y clang lld qemu-system-arm gcc make python3-numpy
       - name: Build freestanding ELF and verify math
         run: |
-          make gguf-test pmm-test vmm-test physical-test platform-test net-test storage-test
+          make gguf-test gguf-chat-test pmm-test vmm-test physical-test platform-test net-test storage-test
           make -f Makefile.arm64 arm64
           gcc -O2 -ffp-contract=off -Iarch tests/arm64_math_test.c -lm -o build/arm64/math-test
           build/arm64/math-test

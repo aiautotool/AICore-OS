@@ -13,7 +13,7 @@ build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
 build/entry.o: arch/x86_64/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: kernel/main.c net/tcp.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h kernel/memory/physical.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/gguf.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
+build/kernel.o: kernel/main.c net/tcp.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h kernel/memory/physical.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/gguf.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h ai/tokenizer/gguf_tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -70,8 +70,8 @@ build/udp.o: net/udp.c net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/netconfig.o: net/config.c net/config.h net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
-	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
+	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin
@@ -170,3 +170,14 @@ storage-test: | build
 .PHONY: gguf-test
 gguf-test: qwen-test
 	python3 tests/gguf_test.py
+
+build/unicode_ranges.h: tools/unicode_ranges.py | build
+	python3 $< $@
+build/gguf_tokenizer.o: ai/tokenizer/gguf_tokenizer.c ai/tokenizer/gguf_tokenizer.h build/unicode_ranges.h | build
+	$(CC) $(CFLAGS) -Ibuild -Os -c $< -o $@
+
+.PHONY: gguf-chat-test
+gguf-chat-test: build/unicode_ranges.h
+	python3 tests/gguf_chat_fixture.py
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) -Ibuild ai/tokenizer/gguf_tokenizer.c ai/tokenizer/tokenizer.c kernel/memory/pmm.c tests/gguf_tokenizer_test.c -o build/gguf-tokenizer-test
+	./build/gguf-tokenizer-test

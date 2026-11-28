@@ -19,8 +19,10 @@ build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/qwen.o: ai/transformer/qwen.c ai/transformer/qwen.h ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/rest.o: services/http/rest.c kernel/interrupt/interrupt.h drivers/firmware/discovery.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h services/http/rest.h | build
-	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/webui_page.h: webui/index.html tools/embed_webui.py | build
+	python3 tools/embed_webui.py $< $@
+build/rest.o: services/http/rest.c build/webui_page.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h services/http/rest.h | build
+	$(CC) $(CFLAGS) -Ibuild -Os -c $< -o $@
 build/pool.o: kernel/scheduler/pool.c kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/smp.o: arch/x86_64/smp.c arch/smp.h kernel/scheduler/pool.h | build

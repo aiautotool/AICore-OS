@@ -2,6 +2,8 @@
 """Actual ARM VM acceptance: synthetic first, optional official Qwen3."""
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from webui_http import check_webui
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import argparse, json, socket, subprocess, sys, time
 from pathlib import Path
@@ -39,6 +41,7 @@ def run(a,payload,n):
                 except (OSError,ValueError,RuntimeError):
                     if time.monotonic()>deadline:raise RuntimeError(f'ARM boot timeout; inspect {log}')
                     time.sleep(.25)
+            check_webui(port)
             assert h['arch']=='arm64' and h['selftests'] and h['chat_ready'] and h['workers']==n,h
             assert h['backend'] in ('ARM-DotProd','ARM-NEON'),h
             m,_,_=request(port,'/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m

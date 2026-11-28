@@ -1,0 +1,5 @@
+# Serial transport supports only one client at a time. Avoid competing polls.
+services:
+  aicore:
+    healthcheck:
+      disable: true

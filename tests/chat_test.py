@@ -1,6 +1,8 @@
 """Host harness: native compiled kernel handles chat with synthetic model and tokenizer."""
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from webui_http import check_webui
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import os, subprocess, http.client, json, time, sys, shutil, socket
 from pathlib import Path
@@ -38,6 +40,7 @@ try:
         try:
             c.request(method,path,body=None if payload is None else json.dumps(payload),headers={'Content-Type':'application/json'});r=c.getresponse();data=json.loads(r.read());assert r.status==status,(r.status,data);return data
         finally:c.close()
+    check_webui(port)
     assert req('GET','/health')['chat_ready'] is True
     for msg in ['AI là gì?','中文😀','a\n\t"b"']:
         data=req('POST','/v1/chat/completions',{'model':'qwen3:0.6b','messages':[{'role':'user','content':msg}],'max_tokens':4,'stream':False,'temperature':0.0});assert data['choices'][0]['message']['content']=='AAAA',data;assert data['usage']['completion_tokens']==4;print('PASS native text chat:',repr(msg),data['choices'][0]['message']['content'])

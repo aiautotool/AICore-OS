@@ -21,6 +21,7 @@ jobs:
           trap 'sudo sysctl -w vm.mmap_min_addr="$original"' EXIT
           sudo sysctl -w vm.mmap_min_addr=16384
           make rest-test chat-test
+          python3 tests/webui_js_test.py
       - name: Real BIOS boot via QEMU TCG
         run: |
           set -o pipefail

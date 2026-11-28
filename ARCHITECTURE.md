@@ -23,3 +23,7 @@ Build: `make all`, `make -f Makefile.arm64 arm64`. Tests: `make qwen-test rest-t
 ## Platform preview
 
 See [RUN-PLATFORM.md](RUN-PLATFORM.md) for implemented interrupt, firmware discovery, read-only AICFS/ATA, Ethernet/ICMP and UEFI probe, and for explicit limitations. Native TCP/HTTP, UEFI kernel handoff and NVMe are not implemented.
+
+## Native management console
+
+`webui/index.html` is a single self-contained HTML/CSS/JS application embedded at build time by `tools/embed_webui.py`. The kernel serves it at `/` and `/index.html` via its native HTTP parser, currently over the serial transport. Live metrics and chat use the existing JSON/SSE API. No host web server, no external assets and no desktop environment. See `webui/README.md`.

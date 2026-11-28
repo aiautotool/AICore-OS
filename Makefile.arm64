@@ -19,6 +19,10 @@ $(ARM_DIR)/kernel.o: kernel/main.c $(wildcard kernel/interrupt/*.h drivers/firmw
 	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
 $(ARM_DIR)/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | $(ARM_DIR)
 	$(ARM_CC) $(ARM_FLAGS) -mgeneral-regs-only -c $< -o $@
+$(ARM_DIR)/webui_page.h: webui/index.html tools/embed_webui.py | $(ARM_DIR)
+	python3 tools/embed_webui.py $< $@
+$(ARM_DIR)/rest.o: services/http/rest.c $(ARM_DIR)/webui_page.h $(wildcard services/http/*.h kernel/memory/*.h kernel/interrupt/*.h drivers/firmware/*.h drivers/network/*.h) | $(ARM_DIR)
+	$(ARM_CC) $(ARM_FLAGS) -I$(ARM_DIR) -Os -c $< -o $@
 $(ARM_DIR)/%.o: %.c $(wildcard kernel/interrupt/*.h drivers/firmware/*.h drivers/network/*.h fs/*.h net/*.h arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
 	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
 $(ARM_DIR)/aicore.elf: $(ARM_OBJ) arch/arm64/link.ld

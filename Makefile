@@ -13,11 +13,13 @@ build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
 build/entry.o: arch/x86_64/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: kernel/main.c net/tcp.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h kernel/memory/physical.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
+build/kernel.o: kernel/main.c net/tcp.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h kernel/memory/physical.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/gguf.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/qwen.o: ai/transformer/qwen.c ai/transformer/qwen.h ai/tensor/q8.h | build
+build/gguf.o: ai/transformer/gguf.c ai/transformer/gguf.h ai/tensor/q8.h | build
+	$(CC) $(CFLAGS) -Os -ffp-contract=off -c $< -o $@
+build/qwen.o: ai/transformer/qwen.c ai/transformer/gguf.h ai/transformer/qwen.h ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/webui_page.h: webui/index.html tools/embed_webui.py | build
 	python3 tools/embed_webui.py $< $@
@@ -68,8 +70,8 @@ build/udp.o: net/udp.c net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/netconfig.o: net/config.c net/config.h net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
-	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
+	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin
@@ -90,12 +92,12 @@ bench: | build
 	./build/bench
 .PHONY: qwen-test
 qwen-test: | build
-	$(CC) -O2 -std=c11 -Wall -Wextra -fPIC -shared $(INCLUDES) ai/transformer/qwen.c ai/tensor/q8.c tests/test_dispatch.c -o build/libqw.so
+	$(CC) -O2 -std=c11 -Wall -Wextra -fPIC -shared $(INCLUDES) ai/transformer/qwen.c ai/transformer/gguf.c ai/tensor/q8.c tests/test_dispatch.c -o build/libqw.so
 	python3 tests/qwen_test.py
 
 .PHONY: host-runner
 host-runner: | build
-	$(CC) -O3 -Wall -Wextra $(INCLUDES) tools/runner.c ai/transformer/qwen.c ai/tensor/q8.c kernel/scheduler/pool.c -pthread -o build/qwen-run
+	$(CC) -O3 -Wall -Wextra $(INCLUDES) tools/runner.c ai/transformer/qwen.c ai/transformer/gguf.c ai/tensor/q8.c kernel/scheduler/pool.c -pthread -o build/qwen-run
 .PHONY: vm-test
 vm-test: all
 	$(MAKE) qwen-test
@@ -164,3 +166,7 @@ storage-test: | build
 	python3 tools/fat_model_disk.py build/storage-payload build/storage-test.img
 	./build/storage-test build/storage-test.img
 	python3 tests/storage_image_test.py
+
+.PHONY: gguf-test
+gguf-test: qwen-test
+	python3 tests/gguf_test.py

@@ -58,3 +58,7 @@ Choose RAM (GiB) in Dev Control or `./aicore.sh rebuild --ram-gib 4`. Options: 1
 ## Persistent model disk (storage preview)
 
 See [RUN-STORAGE.md](RUN-STORAGE.md). The storage branch changes the default Mac launch from RAM injection to read-only VirtIO Block and reuses the generated AICFS image. Initial host provisioning is still required.
+
+## Experimental GGUF model
+
+Use `./aicore.sh rebuild --ram-gib 4 --payload /absolute/path/model.gguf` for native GGUF token-ID inference. See [RUN-GGUF.md](RUN-GGUF.md). This is not GGUF text chat yet.

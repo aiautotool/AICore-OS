@@ -13,4 +13,10 @@ class Storage(unittest.TestCase):
    with patch.dict('os.environ',{'QEMU_ARM64':'qemu-system-aarch64'}):
     args=command(elf,None,'tcg',1,8080,disk=d);assert 'virtio-blk-device,drive=modeldisk' in args;assert not any('loader,file=' in a for a in args)
     with self.assertRaises(ValueError):command(elf,p,'tcg',1,8080,disk=d)
+ def test_gguf_disk_unchanged(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   p=Path(tmp)/'model.gguf';raw=b'GGUF'+struct.pack('<IQQ',3,1,1)+b'fixture';p.write_bytes(raw)
+   disk=model_disk(p);assert disk.read_bytes()[512:512+len(raw)]==raw;assert model_disk(p)==disk
+   p.write_bytes(b'GGUF'+struct.pack('<IQQ',2,1,1))
+   with self.assertRaises(ValueError):model_disk(p)
 if __name__=='__main__':unittest.main()

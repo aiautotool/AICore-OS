@@ -19,10 +19,12 @@ static Tok tokenizer;
 static Dot32 active_dot;
 static QWModel qw_test_model;
 static QWState qw_test_state;
-static unsigned char qw_work[16384] __attribute__((aligned(16)));
+static union {unsigned char qw_work[16384]; Q8 smp_w[256*8];} test_scratch __attribute__((aligned(16)));
+#define qw_work (test_scratch.qw_work)
+#define smp_w (test_scratch.smp_w)
 static int qw_test(void){float logits[32];unsigned tokens[]={3,7,12,5};if(!qw_open(&qw_test_model,qw_fixture,sizeof qw_fixture)||!qw_init(&qw_test_state,&qw_test_model,8,qw_work,sizeof qw_work,active_dot))return 0;for(unsigned t=0;t<4;t++){if(!qw_step(&qw_test_state,tokens[t],logits))return 0;for(unsigned i=0;i<32;i++){float d=logits[i]-qw_expected[t][i];if(d<0)d=-d;if(!(d<0.0001f))return 0;}}return 1;}
 /* Matrix large enough to force pool dispatch, verified against serial. */
-static Q8 smp_w[256*8],smp_x[8];
+static Q8 smp_x[8];
 static float smp_out[256],smp_ref[256];
 static int smp_test(void){for(unsigned i=0;i<256*8;i++){smp_w[i].scale=0x2500+i%400;for(unsigned j=0;j<32;j++)smp_w[i].v[j]=(int8_t)(i*71+j*13);}for(unsigned i=0;i<8;i++)smp_x[i]=smp_w[i];q8_matvec_local(smp_w,smp_x,smp_ref,256,256,active_dot);q8_matvec(smp_w,smp_x,smp_out,256,256,active_dot);for(unsigned i=0;i<256;i++)if(smp_out[i]!=smp_ref[i])return 0;return 1;}
 #ifdef __aarch64__
@@ -73,12 +75,28 @@ static int decimal(const char*s,unsigned*out){if(!s||!*s)return 0;unsigned v=0;w
 static void putnum(unsigned v){char b[10];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v);while(n)put(b[--n]);}
 static uintptr_t ram_end(uintptr_t base){return base==MODEL_BASE?physical_model_end():0;}
 static int memory_init(void){return physical_init(&memory,MODEL_BASE);}
-static void load_qwen(char *p){live_cap=0;tokenizer.h=0;if(live_pages){if(!pmm_free(&memory,(uintptr_t)live_work,live_pages)){memory_ok=0;return;}live_pages=0;}unsigned cap;if(!decimal(word(&p),&cap)||word(&p)||!cap||cap>32768){print("Usage: qload CONTEXT\n");return;}uintptr_t end=ram_end(MODEL_BASE);if(!memory_ok||end<MODEL_BASE+16){print("No configured RAM range for model.\n");return;}const uint64_t *h=(const uint64_t*)MODEL_BASE;uint64_t size=h[1];if(h[0]!=0x314d415257514341ull||size>end-MODEL_BASE-16||size<32){print("No valid model payload. Attach a model disk or diagnostic RAM loader.\n");return;}if(!qw_open(&live_model,(const void*)(MODEL_BASE+16),(size_t)size)){print("Invalid AQW model.\n");return;}uintptr_t tail=(MODEL_BASE+16+(uintptr_t)size+3)&~(uintptr_t)3;
+static void load_qwen(char *p){if(live_cap&&live_model.gg){print("GGUF context configured at boot. Restart to change model.\n");return;}live_cap=0;tokenizer.h=0;if(live_pages){if(!pmm_free(&memory,(uintptr_t)live_work,live_pages)){memory_ok=0;return;}live_pages=0;}unsigned cap;if(!decimal(word(&p),&cap)||word(&p)||!cap||cap>32768){print("Usage: qload CONTEXT\n");return;}uintptr_t end=ram_end(MODEL_BASE);if(!memory_ok||end<MODEL_BASE+16){print("No configured RAM range for model.\n");return;}const uint64_t *h=(const uint64_t*)MODEL_BASE;uint64_t size=h[1];if(h[0]!=0x314d415257514341ull||size>end-MODEL_BASE-16||size<32){print("No valid model payload. Attach a model disk or diagnostic RAM loader.\n");return;}if(!qw_open(&live_model,(const void*)(MODEL_BASE+16),(size_t)size)){print("Invalid AQW model.\n");return;}uintptr_t tail=(MODEL_BASE+16+(uintptr_t)size+3)&~(uintptr_t)3;
 if(tail<=end&&end-tail>=4&&*(const uint32_t*)tail==0x314b5441u){if(!tok_open(&tokenizer,(const void*)tail,end-tail)||tokenizer.h[2]>live_model.c.vocab){tokenizer.h=0;print("Invalid tokenizer payload.\n");return;}tail+=tokenizer.size;}
 /* Pin the immutable RAM payload; workspace/KV/logits are PMM allocations. */
 if(tail<MODEL_BASE||tail>end||!pmm_reserve(&memory,MODEL_BASE,tail-MODEL_BASE)){tokenizer.h=0;print("Cannot reserve model payload.\n");return;}
 size_t need=qw_workspace(&live_model,cap),logit=(size_t)live_model.c.vocab*sizeof(float);if(!need||need>SIZE_MAX-3||((need+3)&~(size_t)3)>SIZE_MAX-logit){tokenizer.h=0;return;}size_t bytes=((need+3)&~(size_t)3)+logit;uint64_t pages=bytes/PMM_PAGE+(bytes%PMM_PAGE!=0),w=pmm_alloc(&memory,pages);if(!w){tokenizer.h=0;print("Insufficient mapped RAM for context.\n");return;}live_pages=pages;live_work=(void*)(uintptr_t)w;live_work_size=need;live_logits=(float*)(uintptr_t)(w+((need+3)&~(size_t)3));live_cap=cap;if(tokenizer.h)print("Native tokenizer: ready\n");print("AQW model ready; direct RAM, context ");putnum(cap);put('\n');}
 static int disk_model;
+const char *rest_model_format(void){return !live_cap?"none":live_model.gg?"gguf":"aqw";}
+const char *rest_model_arch(void){return !live_cap?"none":live_model.gg&&live_model.gg->arch==3?"gemma":live_model.gg&&live_model.gg->arch==2?"llama":"qwen3";}
+unsigned rest_model_vocab(void){return live_cap?live_model.c.vocab:0;}
+static int load_gguf(AicFs*f,FatFile*fat,unsigned fs,uint64_t bytes){
+    uint64_t pages=bytes/PMM_PAGE+(bytes%PMM_PAGE!=0),gp=(sizeof(GgModel)+PMM_PAGE-1)/PMM_PAGE;
+    uint64_t addr=pmm_alloc(&memory,pages),meta=0,w=0,wp=0;if(!addr)return 0;
+    meta=pmm_alloc(&memory,gp);if(!meta)goto fail;
+    if(!(fs==1?vfs_read(f,0,(void*)(uintptr_t)addr,(size_t)bytes):fat_read(fat,0,(void*)(uintptr_t)addr,(size_t)bytes)))goto fail;
+    GgModel*g=(GgModel*)(uintptr_t)meta;if(!gguf_open(g,(void*)(uintptr_t)addr,(size_t)bytes))goto fail;
+    qw_from_gguf(&live_model,g);unsigned cap=g->context<1024?g->context:1024;
+    size_t need=qw_workspace(&live_model,cap),logit=(size_t)g->vocab*sizeof(float);if(!need||need>SIZE_MAX-3||((need+3)&~(size_t)3)>SIZE_MAX-logit)goto fail;
+    size_t total=((need+3)&~(size_t)3)+logit;wp=total/PMM_PAGE+(total%PMM_PAGE!=0);w=pmm_alloc(&memory,wp);if(!w)goto fail;
+    live_work=(void*)(uintptr_t)w;live_pages=wp;live_work_size=need;live_logits=(float*)(uintptr_t)(w+((need+3)&~(size_t)3));live_cap=cap;tokenizer.h=0;disk_model=1;print("GGUF model ready (token IDs only)\n");return 1;
+fail:
+    live_model.gg=0;live_cap=0;if(w)pmm_free(&memory,w,wp);if(meta)pmm_free(&memory,meta,gp);pmm_free(&memory,addr,pages);print("GGUF rejected or insufficient memory\n");return 0;
+}
 static BlockCache disk_cache;
 static unsigned disk_driver,disk_fs;
 static uint64_t disk_bytes;
@@ -90,6 +108,7 @@ uint64_t storage_cache_hits(void){return disk_cache.hits;}
 uint64_t storage_cache_misses(void){return disk_cache.misses;}
 static int disk_load(void){if(!memory_ok||live_cap)return 0;uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16||*(const uint64_t*)MODEL_BASE==0x314d415257514341ull)return 0;BlockDevice d;AicFs f;FatFile fat;uint64_t h[2],base=0,sectors=0,bytes=0;if(virtio_blk_open(&d))disk_driver=2;else if(nvme_open(&d,&memory))disk_driver=3;else if(ata_open(&d))disk_driver=1;else return 0;disk_bytes=d.sectors<=UINT64_MAX/512?d.sectors*512:0;d=block_cache(&disk_cache,d);
     if(vfs_mount(&f,d)){disk_fs=1;bytes=f.bytes;if(!vfs_read(&f,0,h,sizeof h))return 0;}else if(gpt_partition(d,&base,&sectors)&&fat_model(&fat,d,base,sectors)){disk_fs=2;bytes=fat.bytes;if(!fat_read(&fat,0,h,sizeof h))return 0;}else return 0;
+    if((uint32_t)h[0]==0x46554747u)return load_gguf(&f,&fat,disk_fs,bytes);
     if(bytes>end-MODEL_BASE||bytes<48||h[0]!=0x314d415257514341ull||h[1]<32||h[1]>bytes-16)return 0;
     if(!pmm_reserve(&memory,MODEL_BASE,bytes))return 0;
     if(!(disk_fs==1?vfs_read(&f,0,(void*)MODEL_BASE,(size_t)bytes):fat_read(&fat,0,(void*)MODEL_BASE,(size_t)bytes))){*(volatile uint64_t*)MODEL_BASE=0;return 0;}

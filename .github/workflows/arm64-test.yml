@@ -1,7 +1,7 @@
 name: AICore ARM64 VM acceptance
 on:
   push:
-    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix, dev-latest, v0.10-public-api, v0.11-dynamic-memory, v0.11-native-storage]
+    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix, dev-latest, v0.10-public-api, v0.11-dynamic-memory, v0.11-native-storage, v0.12-gguf]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -23,7 +23,7 @@ jobs:
           sudo apt-get install -y clang lld qemu-system-arm gcc make python3-numpy
       - name: Build freestanding ELF and verify math
         run: |
-          make pmm-test vmm-test physical-test platform-test net-test storage-test
+          make gguf-test pmm-test vmm-test physical-test platform-test net-test storage-test
           make -f Makefile.arm64 arm64
           gcc -O2 -ffp-contract=off -Iarch tests/arm64_math_test.c -lm -o build/arm64/math-test
           build/arm64/math-test
@@ -37,6 +37,8 @@ jobs:
         run: python3 tests/arm64_vm_test.py --disk --cores 1 --tokens 4
       - name: Boot ARM model from GPT FAT32
         run: python3 tests/arm64_vm_test.py --fat --cores 1 --tokens 4
+      - name: Native GGUF token inference from VirtIO block disk
+        run: python3 tests/gguf_vm_test.py --arch arm64
       - name: Install official model provisioner dependencies
         if: inputs.official
         run: |

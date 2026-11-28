@@ -230,7 +230,7 @@ def health(s):
     with urllib.request.urlopen(f"http://127.0.0.1:{s['port']}/health", timeout=10) as r:
         data = json.load(r)
     print(json.dumps(data, indent=2))
-    if not (data.get('selftests') and data.get('chat_ready') and data.get('arch') == 'arm64' and data.get('workers') == s['cores']):
+    if not (data.get('selftests') and (data.get('chat_ready') or (s.get('payload') and str(s['payload']).lower().endswith('.gguf') and data.get('qwen_loaded'))) and data.get('arch') == 'arm64' and data.get('workers') == s['cores']):
         raise RuntimeError('Guest not ready or worker count differs from requested configuration.')
 
 
@@ -241,7 +241,7 @@ def main():
     parser.add_argument('--port', type=int, metavar='PORT')
     parser.add_argument('--ram-gib',type=int,choices=RAM_GIB_CHOICES)
     parser.add_argument('--accel', choices=['hvf','tcg'])
-    parser.add_argument('--payload', help='Optional prepacked AQW/ATK1 RAM payload instead of official provisioning')
+    parser.add_argument('--payload', help='Optional native GGUF v3 or AQW/ATK1 payload instead of official provisioning')
     a = parser.parse_args()
     if a.port is not None and not 1 <= a.port <= 65535: parser.error('port must be 1..65535')
     if a.action == 'help':

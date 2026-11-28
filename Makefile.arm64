@@ -4,7 +4,7 @@ ARM_LD ?= ld.lld
 ARM_FLAGS = --target=aarch64-none-elf -march=armv8-a -std=c11 -O3 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -ffp-contract=off -mno-outline-atomics -fno-unwind-tables -fno-asynchronous-unwind-tables -Ikernel/interrupt -Idrivers/firmware -Idrivers/network -Ifs -Inet -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
 ARM_DIR = build/arm64
 vpath %.c kernel kernel/interrupt drivers/firmware drivers/pci drivers/storage drivers/network fs net kernel/memory services/http ai/tensor ai/transformer kernel/scheduler ai/tokenizer
-ARM_OBJ = $(addprefix $(ARM_DIR)/,entry.o kernel.o rest.o q8.o qwen.o pool.o tokenizer.o smp.o runtime.o pmm.o physical.o vmm.o heap.o interrupt.o discovery.o pci.o vfs.o storage.o ata.o virtio_blk.o nvme.o ethernet.o rtl8139.o tcp.o udp.o config.o)
+ARM_OBJ = $(addprefix $(ARM_DIR)/,entry.o kernel.o rest.o q8.o qwen.o gguf.o pool.o tokenizer.o smp.o runtime.o pmm.o physical.o vmm.o heap.o interrupt.o discovery.o pci.o vfs.o storage.o ata.o virtio_blk.o nvme.o ethernet.o rtl8139.o tcp.o udp.o config.o)
 .PHONY: arm64
 arm64: $(ARM_DIR)/aicore.elf
 $(ARM_DIR):

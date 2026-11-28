@@ -9,7 +9,7 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       AICORE_ACCEL: tcg
-      AICORE_CORES: 1
+      AICORE_CORES: "${AICORE_CORES:-1}"
     volumes:
       - aicore-build:/app/build
       - aicore-models:/app/models

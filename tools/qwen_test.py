@@ -45,6 +45,42 @@ for t,ex in zip([3,7,12,5],expected):
     assert lib.qw_step(state,t,out)
     assert np.array_equal(np.array(out),np.array(ex,dtype=np.float32))
 print('PASS selected CPU SIMD backend matches scalar full logits bit-exact')
+# Exercise cached scales/correction on every supported backend, including -128
+# and half subnormals. Compare against independent per-row scalar execution.
+lib.q8_row.argtypes=[P,P,C.c_size_t,P];lib.q8_row.restype=C.c_float
+lib.q8_matvec_local.argtypes=[P,P,P,C.c_size_t,C.c_size_t,P]
+backends=[C.cast(lib.dot_scalar,P)]
+if lib.host_dot()!=backends[0].value:
+    backends.append(C.cast(lib.dot_avx2,P))
+if lib.host_dot()==C.cast(lib.dot_vnni,P).value:
+    backends.append(C.cast(lib.dot_vnni,P))
+for blocks in (1,64,1024,1025):
+    rows=7
+    def matrix(n):
+        raw=rng.integers(0,256,(n,34),dtype=np.uint8)
+        scales=rng.choice(np.array([0,1,1023,0x0400,0x2500,0x3c00,0x7bff,0xbc00],dtype='<u2'),n)
+        raw[:,:2]=scales.view(np.uint8).reshape(-1,2)
+        raw[:,2]=128
+        return C.create_string_buffer(raw.tobytes())
+    w=matrix(rows*blocks);x=matrix(blocks)
+    expected_rows=(C.c_float*rows)(*[lib.q8_row(C.byref(w,r*blocks*34),x,blocks,backends[0]) for r in range(rows)])
+    actual=(C.c_float*rows)()
+    for backend in backends:
+        lib.q8_matvec_local(w,x,actual,rows,blocks*32,backend)
+        assert bytes(actual)==bytes(expected_rows),(blocks,backend.value)
+print('PASS optimized matrix vs scalar row: full signed bytes, half subnormal scales, scratch boundary and fallback')
+# Longer sequence to cover attention at nonzero positions and cached RoPE.
+seq=[int(t) for t in rng.integers(0,vocab,128)]
+long_size=lib.qw_workspace(model,len(seq));long_work=C.create_string_buffer(long_size)
+assert lib.qw_init(state,model,len(seq),long_work,long_size,backends[0])
+long_ref=[]
+for t in seq:
+    assert lib.qw_step(state,t,out);long_ref.append(bytes(out))
+for backend in backends[1:]:
+    assert lib.qw_init(state,model,len(seq),long_work,long_size,backend)
+    for t,ref in zip(seq,long_ref):
+        assert lib.qw_step(state,t,out) and bytes(out)==ref
+print('PASS 128-step full-logit parity across supported CPU backends')
 # Export the synthetic fixture for guest selftest, no real Qwen weights.
 with open('src/qw_fixture.h','w') as f:
     f.write('static const unsigned char qw_fixture[] __attribute__((aligned(4)))={\n')

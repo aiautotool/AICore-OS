@@ -28,12 +28,26 @@ __attribute__((target("avx2,avxvnni"))) int32_t dot_vnni(const int8_t*a,const in
 }
 void q8_quantize(const float*x,Q8*out,size_t n){for(size_t b=0;b<n/32;b++){float m=0;for(int i=0;i<32;i++){float a=x[b*32+i];if(a<0)a=-a;if(a>m)m=a;}out[b].scale=float_half(m/127);float d=half_float(out[b].scale);for(int i=0;i<32;i++){float a=d>0?x[b*32+i]/d:0;if(a>127)a=127;if(a< -127)a=-127;out[b].v[i]=(int8_t)(a+(a>=0?0.5f:-0.5f));}}}
 float q8_row(const Q8*w,const Q8*x,size_t n,Dot32 dot){float sum=0;for(size_t i=0;i<n;i++)sum+=(float)dot(w[i].v,x[i].v)*(half_float(w[i].scale)*half_float(x[i].scale));return sum;}
-/* Specialize once per matrix, not once per 32-element block. */
-#define ROWS(NAME,ATTR,DOT) ATTR static void NAME(const Q8*w,const Q8*x,float*out,size_t rows,size_t n){for(size_t r=0;r<rows;r++){float s=0;for(size_t i=0;i<n;i++){const Q8 *a=w+r*n+i;s+=(float)DOT(a->v,x[i].v)*(half_float(a->scale)*half_float(x[i].scale));}out[r]=s;}}
+/* Precompute activation scales and VNNI bias correction once per slice.
+ * Bounded scratch (8 KiB) fits BSP and AP stacks. Preserve FP accumulation order. */
+#define MAX_BLOCKS 1024
+#define ROWS(NAME,ATTR,DOT) ATTR static void NAME(const Q8*w,const Q8*x,float*out,size_t rows,size_t n){float scales[MAX_BLOCKS];for(size_t i=0;i<n;i++)scales[i]=half_float(x[i].scale);for(size_t r=0;r<rows;r++){float s=0;for(size_t i=0;i<n;i++){const Q8 *a=w+r*n+i;s+=(float)DOT(a->v,x[i].v)*(half_float(a->scale)*scales[i]);}out[r]=s;}}
 ROWS(rows_avx2,__attribute__((target("avx2"))),dot_avx2)
-ROWS(rows_vnni,__attribute__((target("avx2,avxvnni"))),dot_vnni)
 ROWS(rows_scalar,,dot_scalar)
-void q8_matvec_local(const Q8*w,const Q8*x,float*out,size_t rows,size_t cols,Dot32 dot){size_t n=cols/32;if(dot==dot_vnni)rows_vnni(w,x,out,rows,n);else if(dot==dot_avx2)rows_avx2(w,x,out,rows,n);else if(dot==dot_scalar)rows_scalar(w,x,out,rows,n);else for(size_t r=0;r<rows;r++)out[r]=q8_row(w+r*n,x,n,dot);}
+__attribute__((target("avx2,avxvnni"))) static void rows_vnni(const Q8*w,const Q8*x,float*out,size_t rows,size_t n){
+    float scales[MAX_BLOCKS];int32_t correction[MAX_BLOCKS];
+    const __m256i bias=_mm256_set1_epi8((char)0x80),zero=_mm256_setzero_si256();
+    for(size_t i=0;i<n;i++){scales[i]=half_float(x[i].scale);int32_t sum=0;for(unsigned j=0;j<32;j++)sum+=x[i].v[j];correction[i]=128*sum;}
+    for(size_t r=0;r<rows;r++){float s=0;for(size_t i=0;i<n;i++){
+        const Q8 *a=w+r*n+i;
+        __m256i u=_mm256_loadu_si256((const __m256i*)a->v),v=_mm256_loadu_si256((const __m256i*)x[i].v);
+        __m256i z=_mm256_dpbusd_avx_epi32(zero,_mm256_xor_si256(u,bias),v);
+        __m128i t=_mm_add_epi32(_mm256_castsi256_si128(z),_mm256_extracti128_si256(z,1));t=_mm_hadd_epi32(t,t);t=_mm_hadd_epi32(t,t);
+        int32_t dot=_mm_cvtsi128_si32(t)-correction[i];
+        s+=(float)dot*(half_float(a->scale)*scales[i]);
+    }out[r]=s;}
+}
+void q8_matvec_local(const Q8*w,const Q8*x,float*out,size_t rows,size_t cols,Dot32 dot){size_t n=cols/32;if(n<=MAX_BLOCKS&&rows>1){if(dot==dot_vnni){rows_vnni(w,x,out,rows,n);return;}if(dot==dot_avx2){rows_avx2(w,x,out,rows,n);return;}if(dot==dot_scalar){rows_scalar(w,x,out,rows,n);return;}}for(size_t r=0;r<rows;r++)out[r]=q8_row(w+r*n,x,n,dot);}
 int q8_selftest(Dot32 dot){uint32_t r=1234567;int8_t a[32],b[32];for(unsigned t=0;t<10000;t++){for(unsigned i=0;i<32;i++){r=r*1664525u+1013904223u;a[i]=(int8_t)(r>>24);r=r*1664525u+1013904223u;b[i]=(int8_t)(r>>24);}if(dot(a,b)!=dot_scalar(a,b))return 0;}for(unsigned i=0;i<32;i++){a[i]=-128;b[i]=-128;}if(dot(a,b)!=524288)return 0;float x[32];Q8 q;for(unsigned i=0;i<32;i++)x[i]=(float)((int)i-16)/16;q8_quantize(x,&q,32);float d=half_float(q.scale);for(unsigned i=0;i<32;i++){float e=q.v[i]*d-x[i];if(e<0)e=-e;if(e>0.005f)return 0;}return half_float(0x3c00)==1.0f&&half_float(1)>0;}
 
 static Matvec parallel;

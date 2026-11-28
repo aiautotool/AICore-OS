@@ -35,3 +35,18 @@ This is a separate, local development web server implemented with Python's stand
 ## Development update channel
 
 Switch once with `git fetch origin && git switch dev-latest`. Use **Update & Rebuild** (or `./aicore.sh update-rebuild`) to fetch `origin/dev-latest`, fast-forward only, then launch a fresh rebuild process using the new source. Dirty working trees, local-only commits, diverged branches and fetch failures abort before build or VM stop. No automatic stash/reset or branch selection by date. **Rebuild & Start (local)** compiles local edits without fetching. `dev-latest` is a development channel, not a production release or a guarantee that CI has passed. It must be advanced explicitly when publishing future versions. The source indicator shows local HEAD and the last fetched channel SHA, not the running kernel version. Existing controller Python code remains loaded until you restart `./aicore.sh ui`; restart it after controller updates. No automatic rollback if the new VM fails to boot.
+
+## Optional public AI API (development only)
+
+Install and authenticate ngrok once using its official instructions (do not commit or share the ngrok authtoken):
+
+```sh
+brew install ngrok
+ngrok config add-authtoken YOUR_NGROK_AUTHTOKEN
+```
+
+Restart `./aicore.sh ui` after updating Dev Control. Start the guest and click **Publish API**, or opt into **Publish sau Start / Rebuild thành công**. A host-only gateway binds a random loopback port and ngrok forwards HTTPS to it, never directly to guest HTTP or Dev Control. The assigned ngrok development domain may be reused between sessions; each publish generates a new random bearer API key. Copy Base URL and API Key from Dev Control. The key is kept in memory, not Git or action logs. Only GET /v1/models and POST /v1/chat/completions are exposed; no admin, WebUI, DNS, or other endpoints. One public request at a time (429 when busy); do not use local guest UI or health while public requests run. The gateway checks managed VM identity via QMP and requires native TCP and model readiness before publishing. It forwards JSON and SSE incrementally. Stop Public API, Stop/Restart/Rebuild or closing Dev Control closes the tunnel; rebuild republish requires explicit opt-in. A failed update/build leaves the VM running but closes the old tunnel. External CLI stop invalidates the pinned QMP identity; close the tunnel explicitly in Dev Control. ngrok handles public TLS; guest remains HTTP. Local inspection disabled; the provider can still process traffic. No public service is enabled by default. Not production-grade access control or a DoS-resistant gateway. Real ngrok/SSE delivery and Mac HVF require local acceptance. Free quotas apply.
+
+```sh
+curl -N "$BASE_URL/chat/completions" -H "Authorization: Bearer $AICORE_API_KEY" -H 'Content-Type: application/json' -d '{"model":"qwen3:0.6b","messages":[{"role":"user","content":"AI là gì?"}],"max_tokens":64,"stream":true}'
+```

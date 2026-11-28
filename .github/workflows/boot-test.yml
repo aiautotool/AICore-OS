@@ -15,7 +15,7 @@ jobs:
       - name: Build and validate host reference
         run: make all qwen-test pmm-test vmm-test platform-test net-test uefi
       - name: macOS controller mock-QMP lifecycle
-        run: bash -n aicore.sh && python3 tests/mac_control_test.py && python3 tests/dev_control_test.py && python3 tests/update_control_test.py
+        run: bash -n aicore.sh && python3 tests/mac_control_test.py && python3 tests/dev_control_test.py && python3 tests/public_api_test.py && python3 tests/update_control_test.py
       - name: Run low-address kernel harness (ephemeral runner only)
         run: |
           set -eu

@@ -10,9 +10,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from mac_control import ROOT, STATE, LOG, META
+from public_api import Publisher
 
 ASSETS = ROOT / 'tools/devui'
-ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','update-rebuild','status','health'))
+ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','update-rebuild','status','health','publish','unpublish'))
 LAUNCH = frozenset(('start','restart','rebuild','update-rebuild'))
 
 
@@ -35,12 +36,14 @@ def tail(path):
 
 
 def command(data, port):
-    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel'}:
+    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel','publish'}:
         raise ValueError('Unknown request fields')
     a = data.get('action')
     if not isinstance(a, str) or a not in ACTIONS:
         raise ValueError('Unknown action')
     args = [str(ROOT/'aicore.sh'), a]
+    if 'publish' in data and (a not in LAUNCH or type(data['publish']) is not bool):
+        raise ValueError('Invalid public API option')
     if a in LAUNCH:
         c,p,k = data.get('cores'),data.get('port'),data.get('accel')
         if type(c) is not int or not 1 <= c <= 8 or type(p) is not int or not 1 <= p <= 65535 or p == port or k not in ('hvf','tcg'):
@@ -54,7 +57,7 @@ def command(data, port):
 class Control:
     def __init__(self, port, state=STATE, runner=subprocess.run):
         self.port=port; self.state=state; self.runner=runner
-        self.token=secrets.token_urlsafe(32); self.lock=threading.Lock()
+        self.token=secrets.token_urlsafe(32); self.lock=threading.Lock(); self.publisher=Publisher()
         self.job=None; self.log=state/'dev-action.log'
         state.mkdir(mode=0o700,exist_ok=True)
 
@@ -65,15 +68,25 @@ class Control:
                 return False
             self.job={'action':data['action'],'running':True,'exit_code':None,'started':time.time()}
             self.log.write_text('> '+ ' '.join(args[1:])+'\n')
-            threading.Thread(target=self.run,args=(args,),daemon=False).start()
+            threading.Thread(target=self.run,args=(args,data.get('publish',False)),daemon=False).start()
             return True
 
-    def run(self,args):
+    def run(self,args,publish=False):
         code=1
         try:
             with self.log.open('ab') as f:
-                result=self.runner(args,cwd=ROOT,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONUNBUFFERED':'1'},check=False)
-                code=result.returncode
+                action=args[1]
+                if action=='publish':
+                    self.publisher.start(); code=0
+                elif action=='unpublish':
+                    self.publisher.stop(); code=0
+                else:
+                    if action in ('stop','restart','rebuild','update-rebuild'): self.publisher.stop()
+                    result=self.runner(args,cwd=ROOT,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONUNBUFFERED':'1'},check=False)
+                    code=result.returncode
+                    if code==0 and publish:
+                        code=1; self.publisher.start(); code=0
+                f.write(b'\nAction complete.\n')
         except Exception as e:
             with self.log.open('a') as f: f.write('\nControl error: '+str(e)+'\n')
         finally:
@@ -87,7 +100,7 @@ class Control:
             raw=json.loads((self.state/'instance.json').read_text())
             instance={k:raw[k] for k in ('cores','port','accel','pid')}
         except (OSError,ValueError,KeyError,TypeError): instance=None
-        return {'job':job,'instance':instance,'source':source_info(),'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
+        return {'job':job,'instance':instance,'source':source_info(),'public_api':self.publisher.snapshot(),'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -147,5 +160,9 @@ def main():
         if not a.no_open and os.uname().sysname=='Darwin': subprocess.run(['open',url],check=False)
         try: http.serve_forever()
         except KeyboardInterrupt: pass
+        finally:
+            # Wait for an active lifecycle job before closing its tunnel.
+            while (http.control.snapshot()['job'] or {}).get('running'): time.sleep(.2)
+            http.control.publisher.stop()
 
 if __name__=='__main__': main()

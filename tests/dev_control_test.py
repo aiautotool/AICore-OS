@@ -68,6 +68,16 @@ class DevTest(unittest.TestCase):
         self.assertEqual(self.post({'action':'update-rebuild','cores':4,'port':8080,'accel':'hvf'})[0],202)
         self.assertEqual(self.wait_job()['job']['exit_code'],0)
         self.assertEqual(self.calls[0],[str(d.ROOT/'aicore.sh'),'update-rebuild','--cores','4','--port','8080','--accel','hvf'])
+    def test_publish_actions(self):
+        from unittest.mock import Mock
+        pub=Mock();pub.snapshot.return_value={'active':False};self.http.control.publisher=pub
+        self.assertEqual(self.post({'action':'publish'})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],0);pub.start.assert_called_once()
+        self.assertEqual(self.post({'action':'unpublish'})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],0);pub.stop.assert_called_once()
+        self.assertEqual(self.post({'action':'rebuild','cores':4,'port':8080,'accel':'hvf','publish':'yes'})[0],400)
+        self.release.set();pub.start.side_effect=RuntimeError('no tunnel')
+        self.assertEqual(self.post({'action':'rebuild','cores':4,'port':8080,'accel':'hvf','publish':True})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],1)
+        self.assertIn('no tunnel',self.wait_job()['action_log'])
+        self.assertEqual(self.calls[-1],[str(d.ROOT/'aicore.sh'),'rebuild','--cores','4','--port','8080','--accel','hvf'])
     def test_metadata_minimization(self):
         (self.state/'instance.json').write_text(json.dumps({'pid':42,'cores':8,'port':8080,'accel':'hvf','socket':'private','name':'secret','payload':'private'}))
         s=self.request('GET','/api/state')[1];self.assertEqual(s['instance'],{'pid':42,'cores':8,'port':8080,'accel':'hvf'})

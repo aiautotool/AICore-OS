@@ -12,7 +12,7 @@ Build with `make all` or `make -f Makefile.arm64 arm64`. Use the existing offici
 - Hardware: reported firmware discovery, IRQ, disk source and NIC counters. Missing values are marked unavailable.
 - Refresh manually (initial load also refreshes). Sequential fetches; no background polling, external assets, fake telemetry or CDN. Render model text with text nodes, not HTML. Hash-pinned inline script and style, same-origin fetch, no framing or form submission. No authentication/TLS/CSRF protection; do not expose to a public or untrusted network.
 
-Important: HTTP is still carried over COM2/PL011 with the host TCP serial transport during VM testing. Native TCP/IP is not implemented. Only one client/request at a time; avoid running another curl, tab, health polling, or UI during inference. The Docker healthcheck can compete with the UI: for testing use the direct VM launcher or run `docker compose -f compose.yaml -f compose.webui.yaml up --build -d --force-recreate` to disable the Docker healthcheck. Not a bare-metal LAN acceptance claim.
+v0.10 preview: the normal ARM64 and x86 launchers now use guest TCP over VirtIO-MMIO/RTL8139. QEMU user-network host forwarding is only a VM network path; there is no serial HTTP bridge on this path. `--serial-http` is a diagnostic fallback. See RUN-NET.md for limitations and acceptance. Only one client/request at a time; avoid running another curl, tab, health polling, or UI during inference. The Docker healthcheck can compete with the UI: for testing use the direct VM launcher or run `docker compose -f compose.yaml -f compose.webui.yaml up --build -d --force-recreate` to disable the Docker healthcheck. Not a bare-metal LAN acceptance claim.
 
 ## Verify
 

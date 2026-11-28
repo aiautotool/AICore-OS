@@ -13,7 +13,7 @@ build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
 build/entry.o: arch/x86_64/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: kernel/main.c kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
+build/kernel.o: kernel/main.c net/tcp.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -21,7 +21,7 @@ build/qwen.o: ai/transformer/qwen.c ai/transformer/qwen.h ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/webui_page.h: webui/index.html tools/embed_webui.py | build
 	python3 tools/embed_webui.py $< $@
-build/rest.o: services/http/rest.c build/webui_page.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h services/http/rest.h | build
+build/rest.o: services/http/rest.c net/tcp.h net/config.h build/webui_page.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h services/http/rest.h | build
 	$(CC) $(CFLAGS) -Ibuild -Os -c $< -o $@
 build/pool.o: kernel/scheduler/pool.c kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -37,7 +37,7 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/ata.o build/ethernet.o build/rtl8139.o
+PLATFORM_OBJ = build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/ata.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 build/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | build
 	$(CC) $(CFLAGS) -mgeneral-regs-only -Os -c $< -o $@
 build/interrupt_asm.o: arch/x86_64/interrupt.S | build
@@ -52,7 +52,13 @@ build/ata.o: drivers/storage/ata.c fs/vfs.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/ethernet.o: net/ethernet.c net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/rtl8139.o: drivers/network/rtl8139.c drivers/network/rtl8139.h drivers/firmware/discovery.h net/ethernet.h kernel/memory/pmm.h | build
+build/rtl8139.o: drivers/network/rtl8139.c net/tcp.h net/config.h drivers/network/rtl8139.h drivers/firmware/discovery.h net/ethernet.h kernel/memory/pmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/tcp.o: net/tcp.c net/tcp.h net/ethernet.h services/http/rest.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/udp.o: net/udp.c net/udp.h net/ethernet.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/netconfig.o: net/config.c net/config.h net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
 	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
@@ -130,3 +136,10 @@ platform-test: | build
 	./build/platform-test
 uefi:
 	$(MAKE) -C boot/uefi
+
+.PHONY: net-test
+net-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) net/ethernet.c net/tcp.c net/udp.c tests/tcp_test.c -o build/net-test
+	./build/net-test
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) net/ethernet.c net/udp.c net/config.c tests/net_config_test.c -o build/net-config-test
+	./build/net-config-test

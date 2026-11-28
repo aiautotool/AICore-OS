@@ -76,3 +76,7 @@ See [RUN-MAC.md](RUN-MAC.md) for `./aicore.sh setup`, `rebuild`, `start`, `stop`
 ### Mac browser development control
 
 Run `./aicore.sh ui` to open the local Dev Control dashboard (port 8765). Build, rebuild, start, stop, restart and inspect logs without typing shell commands. See [RUN-MAC.md](RUN-MAC.md). This is host-only; the embedded OS WebUI remains separate.
+
+## v0.10 native network preview
+
+See [RUN-NET.md](RUN-NET.md). Default Mac launcher uses ARM VirtIO-MMIO Net and guest IPv4/TCP/HTTP; legacy UART HTTP remains an opt-in diagnostic. Not yet physical-LAN or production TCP acceptance.

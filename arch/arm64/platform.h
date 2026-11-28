@@ -9,7 +9,8 @@
 #define ARM_MAGIC 0x41494337u
 static inline uint32_t arm_config(unsigned i){return ((volatile uint32_t*)ARM_CONFIG)[i];}
 static inline int arm_config_ok(void){return arm_config(0)==ARM_MAGIC;}
-static inline int arm_api_mode(void){return arm_config_ok() && arm_config(1)==1;}
+static inline int arm_api_mode(void){return arm_config_ok() && (arm_config(1)==1||arm_config(1)==2);}
+static inline int arm_network_mode(void){return arm_config_ok() && arm_config(1)==2;}
 static inline void arm_yield(void){__asm__ volatile("yield" ::: "memory");}
 static inline uint32_t uart_read(unsigned off){return *(volatile uint32_t*)(ARM_UART+off);}
 static inline void uart_write(unsigned off,uint32_t v){*(volatile uint32_t*)(ARM_UART+off)=v;}

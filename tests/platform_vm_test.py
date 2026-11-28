@@ -9,6 +9,7 @@ api,eth=freeport(),freeport()
 while eth==api:eth=freeport()
 subprocess.run([sys.executable,'tools/model_disk.py','build/chat-fixture.ram','build/model.aicfs'],check=True)
 cmd=[qemu,'-machine','pc','-accel','tcg','-cpu','max','-m','64M','-smp','1','-drive','file=build/aicore.img,format=raw,if=ide,index=0,snapshot=on','-drive','file=build/model.aicfs,format=raw,if=ide,index=1,snapshot=on','-display','none','-serial','file:build/platform-vm.log','-chardev',f'socket,id=api,host=127.0.0.1,port={api},server=on,wait=off','-serial','chardev:api','-monitor','none','-no-reboot','-netdev',f'socket,id=n,listen=127.0.0.1:{eth}','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56']
+Path("build/platform-vm.log").write_text("")
 p=subprocess.Popen(cmd,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
 def request(path,body=None):
     c=http.client.HTTPConnection('127.0.0.1',api,timeout=4)
@@ -23,7 +24,11 @@ def recvn(s,n):
         b.extend(d)
     return bytes(b)
 def exchange(s,frame):
-    frame=frame.ljust(60,b'\0');s.sendall(struct.pack('!I',len(frame))+frame);n=struct.unpack('!I',recvn(s,4))[0];assert 14<=n<=2048;return recvn(s,n)
+    frame=frame.ljust(60,b'\0');s.sendall(struct.pack('!I',len(frame))+frame)
+    for _ in range(16):
+        n=struct.unpack('!I',recvn(s,4))[0];assert 14<=n<=2048;r=recvn(s,n)
+        if r[:6]==frame[6:12]:return r
+    raise RuntimeError('no matching Ethernet reply')
 def checksum(b):
     if len(b)%2:b+=b'\0'
     s=sum(struct.unpack('!%dH'%(len(b)//2),b))
@@ -38,11 +43,10 @@ try:
             time.sleep(.2)
     with s:
         s.settimeout(8)
-        while True:
-            try:h=request('/health');break
-            except (OSError,http.client.HTTPException):
-                if time.monotonic()>deadline:raise
-                time.sleep(.2)
+        while 'REST: COM2 HTTP ready' not in Path('build/platform-vm.log').read_text(errors='replace'):
+            if time.monotonic()>deadline:raise RuntimeError('guest boot timeout')
+            time.sleep(.1)
+        h=request('/health')
         assert h['qwen_loaded'] and h['chat_ready'] and h['selftests'],h
         hw=request('/system/hardware');assert hw['disk_model'] and hw['nic_ready'] and hw['interrupt_ready'],hw
         result=request('/v1/chat/completions',{'model':'qwen3:0.6b','messages':[{'role':'user','content':'AI là gì?'}],'max_tokens':4});assert result['choices'][0]['message']['content']=='AAAA',result

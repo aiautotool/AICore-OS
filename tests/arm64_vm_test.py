@@ -37,17 +37,20 @@ def run(a,payload,n):
             deadline=time.monotonic()+120
             while True:
                 if proc.poll() is not None:raise RuntimeError(f'QEMU exited; inspect {log}')
-                try:h,_,_=request(port,'/health',timeout=2);break
+                if 'Native TCP HTTP ready' not in log.read_text(errors='replace'):
+                    if time.monotonic()>deadline:raise RuntimeError(f'ARM NIC boot timeout; inspect {log}')
+                    time.sleep(.25);continue
+                try:h,_,_=request(port,'/health',timeout=5);break
                 except (OSError,ValueError,RuntimeError):
                     if time.monotonic()>deadline:raise RuntimeError(f'ARM boot timeout; inspect {log}')
                     time.sleep(.25)
             check_webui(port)
-            assert h['arch']=='arm64' and h['selftests'] and h['chat_ready'] and h['workers']==n,h
+            assert h['arch']=='arm64' and h['selftests'] and h['chat_ready'] and h['workers']==n and h['transport']=='native-tcp',h
             assert h['backend'] in ('ARM-DotProd','ARM-NEON'),h
             m,_,_=request(port,'/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m
             assert m['vmm_ready'] and m['heap_virtual_bytes']==32*1024*1024 and m['heap_allocated_bytes']==0,m
             print('PASS native ARM PMM/VMM',m)
-            hw,_,_=request(port,'/system/hardware');assert hw['interrupt_ready'] and hw['breakpoints']==1,hw
+            hw,_,_=request(port,'/system/hardware');assert hw['interrupt_ready'] and hw['breakpoints']==1 and hw['nic_ready'] and hw['tcp_connections']>=1 and hw['dhcp'] and hw['ip']=='10.0.2.15',hw
             print('PASS native ARM BRK exception return',hw)
             print('PASS native ARM boot and selftests',json.dumps(h),flush=True)
             body={'model':'qwen3:0.6b','messages':[{'role':'user','content':'AI là gì?'}],'max_tokens':a.tokens}

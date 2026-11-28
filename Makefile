@@ -1,7 +1,7 @@
 CC = gcc
 LD = ld
 OBJCOPY = objcopy
-INCLUDES = -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
+INCLUDES = -Ikernel/interrupt -Idrivers/firmware -Idrivers/network -Ifs -Inet -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
 CFLAGS = $(INCLUDES) -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables
 .PHONY: all test run clean train
 all: build/aicore.img
@@ -13,13 +13,13 @@ build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
 build/entry.o: arch/x86_64/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: kernel/main.c kernel/memory/vmm.h kernel/memory/pmm.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
+build/kernel.o: kernel/main.c kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/qwen.o: ai/transformer/qwen.c ai/transformer/qwen.h ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/rest.o: services/http/rest.c kernel/memory/vmm.h kernel/memory/pmm.h services/http/rest.h | build
+build/rest.o: services/http/rest.c kernel/interrupt/interrupt.h drivers/firmware/discovery.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h services/http/rest.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/pool.o: kernel/scheduler/pool.c kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -35,8 +35,25 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/vmm.o build/heap.o arch/x86_64/link.ld
-	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/vmm.o build/heap.o
+PLATFORM_OBJ = build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/ata.o build/ethernet.o build/rtl8139.o
+build/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | build
+	$(CC) $(CFLAGS) -mgeneral-regs-only -Os -c $< -o $@
+build/interrupt_asm.o: arch/x86_64/interrupt.S | build
+	$(CC) -m64 -c $< -o $@
+build/discovery.o: drivers/firmware/discovery.c drivers/firmware/discovery.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/pci.o: drivers/pci/pci.c drivers/firmware/discovery.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/vfs.o: fs/vfs.c fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/ata.o: drivers/storage/ata.c fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/ethernet.o: net/ethernet.c net/ethernet.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/rtl8139.o: drivers/network/rtl8139.c drivers/network/rtl8139.h drivers/firmware/discovery.h net/ethernet.h kernel/memory/pmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
+	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/pmm.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin
@@ -104,3 +121,10 @@ pmm-test: | build
 vmm-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/memory kernel/memory/pmm.c kernel/memory/vmm.c tests/vmm_test.c -o build/vmm-test
 	./build/vmm-test
+
+.PHONY: platform-test uefi
+platform-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/platform_test.c drivers/firmware/discovery.c fs/vfs.c net/ethernet.c -o build/platform-test
+	./build/platform-test
+uefi:
+	$(MAKE) -C boot/uefi

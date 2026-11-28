@@ -2,6 +2,7 @@
 .section .text.boot,"ax"
 .global _start, arm_ap_entry
 _start:
+    mov x20,x0
     msr daifset,#15
     mrs x9,CurrentEL
     cmp x9,#8
@@ -26,7 +27,9 @@ _start:
     b.hs 3f
     str xzr,[x9],#8
     b 2b
-3:  ldr x9,=arm_l1
+3:  ldr x9,=arm_fdt_pointer
+    str x20,[x9]
+    ldr x9,=arm_l1
     mov x10,#0x601 /* device, AF, XN via high bits below */
     orr x10,x10,#(3 << 53)
     str x10,[x9]
@@ -81,11 +84,108 @@ arm_mmu:
     ret
 .balign 2048
 arm_vectors:
-.rept 16
-    b 4b
-    .space 124
-.endr
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#0
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#1
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#2
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#3
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#4
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#5
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#6
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#7
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#8
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#9
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#10
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#11
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#12
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#13
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#14
+    b arm_vector_common
+    .space 116
+    stp x0,x1,[sp,#-16]! 
+    mov x0,#15
+    b arm_vector_common
+    .space 116
+arm_vector_common:
+    sub sp,sp,#160
+    stp x2,x3,[sp,#0]
+    stp x4,x5,[sp,#16]
+    stp x6,x7,[sp,#32]
+    stp x8,x9,[sp,#48]
+    stp x10,x11,[sp,#64]
+    stp x12,x13,[sp,#80]
+    stp x14,x15,[sp,#96]
+    stp x16,x17,[sp,#112]
+    stp x18,x19,[sp,#128]
+    str x30,[sp,#144]
+    mrs x1,esr_el1
+    mrs x2,elr_el1
+    str x2,[sp,#152]
+    add x2,sp,#152
+    mrs x3,far_el1
+    bl arm_exception
+    ldr x2,[sp,#152]
+    msr elr_el1,x2
+    ldr x30,[sp,#144]
+    ldp x2,x3,[sp,#0]
+    ldp x4,x5,[sp,#16]
+    ldp x6,x7,[sp,#32]
+    ldp x8,x9,[sp,#48]
+    ldp x10,x11,[sp,#64]
+    ldp x12,x13,[sp,#80]
+    ldp x14,x15,[sp,#96]
+    ldp x16,x17,[sp,#112]
+    ldp x18,x19,[sp,#128]
+    add sp,sp,#160
+    ldp x0,x1,[sp],#16
+    eret
 .section .bss,"aw",%nobits
 .balign 4096
 .global arm_l1
 arm_l1: .skip 4096
+
+.balign 8
+.global arm_fdt_pointer
+arm_fdt_pointer: .skip 8

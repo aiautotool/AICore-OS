@@ -1,23 +1,25 @@
 # Cross-build from macOS or Linux without libc or an ARM sysroot.
 ARM_CC ?= clang
 ARM_LD ?= ld.lld
-ARM_FLAGS = --target=aarch64-none-elf -march=armv8-a -std=c11 -O3 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -ffp-contract=off -mno-outline-atomics -fno-unwind-tables -fno-asynchronous-unwind-tables -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
+ARM_FLAGS = --target=aarch64-none-elf -march=armv8-a -std=c11 -O3 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -ffp-contract=off -mno-outline-atomics -fno-unwind-tables -fno-asynchronous-unwind-tables -Ikernel/interrupt -Idrivers/firmware -Idrivers/network -Ifs -Inet -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
 ARM_DIR = build/arm64
-vpath %.c kernel kernel/memory services/http ai/tensor ai/transformer kernel/scheduler ai/tokenizer
-ARM_OBJ = $(addprefix $(ARM_DIR)/,entry.o kernel.o rest.o q8.o qwen.o pool.o tokenizer.o smp.o runtime.o pmm.o vmm.o heap.o)
+vpath %.c kernel kernel/interrupt drivers/firmware drivers/pci drivers/storage drivers/network fs net kernel/memory services/http ai/tensor ai/transformer kernel/scheduler ai/tokenizer
+ARM_OBJ = $(addprefix $(ARM_DIR)/,entry.o kernel.o rest.o q8.o qwen.o pool.o tokenizer.o smp.o runtime.o pmm.o vmm.o heap.o interrupt.o discovery.o pci.o vfs.o ata.o ethernet.o rtl8139.o)
 .PHONY: arm64
 arm64: $(ARM_DIR)/aicore.elf
 $(ARM_DIR):
 	mkdir -p $@
 $(ARM_DIR)/entry.o: arch/arm64/entry.S | $(ARM_DIR)
 	$(ARM_CC) --target=aarch64-none-elf -c $< -o $@
-$(ARM_DIR)/smp.o: arch/arm64/smp.c $(wildcard arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
+$(ARM_DIR)/smp.o: arch/arm64/smp.c $(wildcard kernel/interrupt/*.h drivers/firmware/*.h drivers/network/*.h fs/*.h net/*.h arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
 	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
 $(ARM_DIR)/runtime.o: arch/arm64/runtime.c | $(ARM_DIR)
 	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
-$(ARM_DIR)/kernel.o: kernel/main.c $(wildcard arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
+$(ARM_DIR)/kernel.o: kernel/main.c $(wildcard kernel/interrupt/*.h drivers/firmware/*.h drivers/network/*.h fs/*.h net/*.h arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
 	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
-$(ARM_DIR)/%.o: %.c $(wildcard arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
+$(ARM_DIR)/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | $(ARM_DIR)
+	$(ARM_CC) $(ARM_FLAGS) -mgeneral-regs-only -c $< -o $@
+$(ARM_DIR)/%.o: %.c $(wildcard kernel/interrupt/*.h drivers/firmware/*.h drivers/network/*.h fs/*.h net/*.h arch/*.h arch/arm64/*.h kernel/memory/*.h kernel/scheduler/*.h ai/tensor/*.h ai/transformer/*.h ai/tokenizer/*.h services/http/*.h) | $(ARM_DIR)
 	$(ARM_CC) $(ARM_FLAGS) -c $< -o $@
 $(ARM_DIR)/aicore.elf: $(ARM_OBJ) arch/arm64/link.ld
 	$(ARM_LD) -T arch/arm64/link.ld -o $@ $(ARM_OBJ)

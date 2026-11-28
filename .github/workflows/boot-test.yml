@@ -11,9 +11,9 @@ jobs:
       - name: Install host test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 gcc binutils make python3-numpy
+          sudo apt-get install -y qemu-system-x86 gcc binutils make clang lld python3-numpy
       - name: Build and validate host reference
-        run: make all qwen-test pmm-test vmm-test
+        run: make all qwen-test pmm-test vmm-test platform-test uefi
       - name: Run low-address kernel harness (ephemeral runner only)
         run: |
           set -eu
@@ -27,6 +27,8 @@ jobs:
           python3 tests/vm_test.py | tee build/qemu-boot.log
       - name: Native streaming chat in actual QEMU guest
         run: python3 tests/chat_test.py --vm
+      - name: Native disk and Ethernet guest acceptance
+        run: python3 tests/platform_vm_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -34,3 +36,4 @@ jobs:
           path: |
             build/qemu-boot.log
             build/aicore.img
+            build/uefi/BOOTX64.EFI

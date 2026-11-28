@@ -1,0 +1,22 @@
+#include "discovery.h"
+#ifdef __aarch64__
+uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){(void)b;(void)d;(void)f;(void)r;return ~0u;}
+void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){(void)b;(void)d;(void)f;(void)r;(void)v;}
+#else
+static void out(uint16_t p,uint32_t v){__asm__ volatile("outl %0,%1"::"a"(v),"Nd"(p));}
+uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|(r&0xfc));uint32_t v;__asm__ volatile("inl %1,%0":"=a"(v):"Nd"((uint16_t)0xcfc));return v;}
+void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|(r&0xfc));out(0xcfc,v);}
+#endif
+static HardwareInfo info;
+static unsigned char seen[256] __attribute__((unused));
+static unsigned char buses[256];static unsigned count;
+static void __attribute__((unused)) scan(void){count=1;buses[0]=0;seen[0]=1;for(unsigned k=0;k<count;k++){unsigned b=buses[k];for(unsigned d=0;d<32;d++){if((pci_read32(b,d,0,0)&0xffff)==0xffff)continue;unsigned nf=(pci_read32(b,d,0,0xc)&0x800000)?8:1;for(unsigned f=0;f<nf;f++){uint32_t id=pci_read32(b,d,f,0);if((id&0xffff)==0xffff)continue;uint32_t cl=pci_read32(b,d,f,8)>>16;info.pci_devices++;if((cl>>8)==1)info.storage++;if((cl>>8)==2)info.network++;if(cl==0x0604){unsigned sec=(pci_read32(b,d,f,0x18)>>8)&255;if(sec&&!seen[sec]&&count<256){seen[sec]=1;buses[count++]=sec;}}}}}}
+int pci_find(uint16_t vendor,uint16_t device,unsigned *b,unsigned *d,unsigned *f){for(unsigned k=0;k<count;k++)for(unsigned j=0;j<32;j++)for(unsigned z=0;z<8;z++){if(pci_read32(buses[k],j,z,0)==((uint32_t)device<<16|vendor)){*b=buses[k];*d=j;*f=z;return 1;}}return 0;}
+HardwareInfo hardware_info(void){return info;}
+#ifdef __aarch64__
+extern uintptr_t arm_fdt_pointer;
+void hardware_discover(void){uintptr_t a=arm_fdt_pointer;FdtInfo f;if(a>=0x40000000&&a<0x41000000-40&&fdt_scan((void*)a,0x41000000-a,&f)){info.fdt=1;info.fdt_nodes=f.nodes;}}
+#else
+static int rsdp_region(uintptr_t b,uintptr_t e,AcpiInfo *a){for(;b+20<=e;b+=16)if(acpi_rsdp((const void*)b,e-b,a))return 1;return 0;}
+void hardware_discover(void){unsigned short cs;__asm__("mov %%cs,%0":"=r"(cs));if(cs&3)return;scan();AcpiInfo a;uint16_t segment;__asm__ volatile("movw 0x40e,%0":"=r"(segment));uintptr_t ebda=(uintptr_t)segment<<4;if(!((ebda>=0x80000&&ebda<=0x9fc00&&rsdp_region(ebda,ebda+1024,&a))||rsdp_region(0xe0000,0x100000,&a)))return;info.acpi=1;unsigned len;if(a.root<0x1000||a.root>=0x40000000-36||!acpi_sdt((void*)(uintptr_t)a.root,0x40000000-a.root<1048576?0x40000000-a.root:1048576,&len))return;const unsigned char*p=(void*)(uintptr_t)a.root;unsigned width=p[0]=='X'&&p[1]=='S'&&p[2]=='D'&&p[3]=='T'?8:p[0]=='R'&&p[1]=='S'&&p[2]=='D'&&p[3]=='T'?4:0;if(width&&(len-36)%width==0)info.acpi_tables=(len-36)/width;}
+#endif

@@ -44,6 +44,8 @@ def run(a,payload,n):
             m,_,_=request(port,'/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m
             assert m['vmm_ready'] and m['heap_virtual_bytes']==32*1024*1024 and m['heap_allocated_bytes']==0,m
             print('PASS native ARM PMM/VMM',m)
+            hw,_,_=request(port,'/system/hardware');assert hw['interrupt_ready'] and hw['breakpoints']==1,hw
+            print('PASS native ARM BRK exception return',hw)
             print('PASS native ARM boot and selftests',json.dumps(h),flush=True)
             body={'model':'qwen3:0.6b','messages':[{'role':'user','content':'AI là gì?'}],'max_tokens':a.tokens}
             out,ts,te=request(port,'/v1/chat/completions',body,a.timeout)

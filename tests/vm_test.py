@@ -30,7 +30,7 @@ def wait(target,timeout=45):
     i=pending.index(target)+len(target);pending=pending[i:]
 def send(line):p.stdin.write((line+'\r').encode());p.stdin.flush()
 try:
-    wait('Reference logits: PASS');wait('Q8 selftest: PASS');wait('Qwen architecture fixture: PASS');wait(f'AI workers: {cores}');wait('AI worker matrix selftest: PASS');wait('PMM selftest: PASS');wait('VMM selftest: PASS');wait('ai> ')
+    wait('Reference logits: PASS');wait('Q8 selftest: PASS');wait('Qwen architecture fixture: PASS');wait(f'AI workers: {cores}');wait('AI worker matrix selftest: PASS');wait('PMM selftest: PASS');wait('VMM selftest: PASS');wait('Interrupt selftest: PASS');wait('ai> ')
     def api(method,path,payload=None,status=200):
         c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
         try:
@@ -38,6 +38,7 @@ try:
             r=c.getresponse();data=json.loads(r.read());assert r.status==status,(r.status,data);print(f'{method} {path} -> {r.status} {data}');return data
         finally:c.close()
     assert api('GET','/health')['qwen_loaded'] is True
+    hw=api('GET','/system/hardware');assert hw['interrupt_ready'] and hw['breakpoints']==1 and hw['timer_ticks']>=1 and hw['pci_devices']>=1,hw
     m=api('GET','/system/memory');assert m['vmm_ready'] and m['heap_virtual_bytes']==32*1024*1024 and m['heap_allocated_bytes']==0,m
     assert api('POST','/v1/completions',{'prompt':'ai','max_tokens':4})['choices'][0]['text']=='runs on cpu'
     assert api('GET','/clock')['workers']==cores

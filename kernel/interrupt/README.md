@@ -1,3 +1,3 @@
-# Interrupt and exception dispatch
+# BSP exception handling and x86 PIT IRQ0 boot selftest; ARM64 BRK. No general IRQ service or preemption.
 
-Reserved for the next implementation stage. No standalone implementation exists in this directory yet. Existing behavior, if any, remains in the current kernel or AI modules.
+See [RUN-PLATFORM.md](../../RUN-PLATFORM.md) at the repository root for limitations and tests.

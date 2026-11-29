@@ -31,6 +31,27 @@ for t in (0,1,8,12,13,14):
   b,v=encode(t);out=(C.c_float*len(v))();assert lib.gguf_decode(t,C.create_string_buffer(b),out);np.testing.assert_allclose(np.array(out),v,atol=2e-7,rtol=2e-6)
 print('PASS 192 independent blocks: F32 F16 Q8_0 Q4_K Q5_K Q6_K')
 
+# Independent packed K matrix and scalar/SIMD parity, including arbitrary byte offsets.
+import time
+class Tensor(C.Structure):
+ _fields_=[('data',P),('type',C.c_uint),('cols',C.c_uint),('rows',C.c_uint),('stride',C.c_size_t)]
+lib.gguf_test_k.argtypes=[C.POINTER(Tensor),P,P,C.c_uint];lib.gguf_test_k.restype=C.c_int
+lib.gguf_matvec.argtypes=[C.POINTER(Tensor),P,P];lib.gguf_matvec.restype=None
+for typ in (12,13,14):
+ rows,cols=128,1024;parts=[encode(typ) for _ in range(rows*cols//256)];packed=b''.join(p[0] for p in parts);weights=np.concatenate([p[1] for p in parts]).reshape(rows,cols);data=C.create_string_buffer(b'X'+packed);tensor=Tensor(C.addressof(data)+1,typ,cols,rows,len(packed)//rows);x=rng.normal(0,1,cols).astype(np.float32);scalar=np.zeros(rows,np.float32);out=np.zeros_like(scalar)
+ lib.gguf_matvec(C.byref(tensor),x.ctypes.data,scalar.ctypes.data);np.testing.assert_allclose(scalar,weights@x,atol=2e-5,rtol=2e-5)
+ def timed(fn):
+  times=[]
+  for _ in range(3):
+   start=time.perf_counter()
+   for _ in range(30):fn()
+   times.append(time.perf_counter()-start)
+  return min(times)
+ baseline=timed(lambda:lib.gguf_matvec(C.byref(tensor),x.ctypes.data,scalar.ctypes.data))
+ for mode,name in [(1,'AVX2/NEON'),(2,'AVX-512')]:
+  if not lib.gguf_test_k(C.byref(tensor),x.ctypes.data,out.ctypes.data,mode):continue
+  np.testing.assert_allclose(out,scalar,atol=3e-5,rtol=3e-5);elapsed=timed(lambda:lib.gguf_test_k(C.byref(tensor),x.ctypes.data,out.ctypes.data,mode));print(f'PASS K type={typ} {name}, {baseline/elapsed:.2f}x scalar (host microbenchmark 128x1024; not tokens/s)')
+
 def string(x):
  b=x.encode();return S.pack('<Q',len(b))+b
 
@@ -81,9 +102,12 @@ def fixture(arch):
 
 for arch in ('qwen3','llama','mistral','gemma'):
  raw,ref=fixture(arch);blob=C.create_string_buffer(raw);gm=C.create_string_buffer(65536);qm=C.create_string_buffer(16384);st=C.create_string_buffer(1024)
- assert lib.gguf_open(gm,blob,len(raw));lib.qw_from_gguf(qm,gm);size=lib.qw_workspace(qm,16);work=C.create_string_buffer(size);assert lib.qw_init(st,qm,16,work,size,C.cast(lib.dot_scalar,P));out=(C.c_float*32)();errors=[];seq=[3,7,12,5]
+ assert lib.gguf_open(gm,blob,len(raw));lib.qw_from_gguf(qm,gm);size=lib.qw_workspace(qm,16);work=C.create_string_buffer(size);assert lib.qw_init(st,qm,16,work,size,C.cast(lib.dot_scalar,P));out=(C.c_float*32)();errors=[];seq=[3,7,12,5];reference=[]
  for pos,tok in enumerate(seq):
-  assert lib.qw_step(st,tok,out);expected=ref(tok,pos);err=np.max(np.abs(np.array(out)-expected));errors.append(err);assert err<.035,(arch,err);assert np.argmax(out)==np.argmax(expected),(arch,pos,np.argmax(out),np.argmax(expected))
+  assert lib.qw_step(st,tok,out);expected=ref(tok,pos);err=np.max(np.abs(np.array(out)-expected));errors.append(err);assert err<.035,(arch,err);assert np.argmax(out)==np.argmax(expected),(arch,pos,np.argmax(out),np.argmax(expected));reference.append(np.array(out).copy())
+ lib.host_dot.restype=P;assert lib.qw_init(st,qm,16,work,size,lib.host_dot())
+ for pos,tok in enumerate(seq):
+  assert lib.qw_step(st,tok,out);np.testing.assert_allclose(out,reference[pos],atol=3e-5,rtol=3e-5);assert np.argmax(out)==np.argmax(reference[pos])
  assert not lib.gguf_open(gm,blob,len(raw)-1)
  # Locate the embedding descriptor and corrupt its data offset/type, leaving metadata intact.
  desc=raw.index(string('token_embd.weight'))+len(string('token_embd.weight'));type_at=desc+4+16;offset_at=type_at+4

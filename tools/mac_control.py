@@ -172,6 +172,7 @@ def start(cfg, prepared=None):
             raise RuntimeError(f"Port {cfg['port']} unavailable; choose --port 8081. No other process was stopped.") from e
     payload = prepared if prepared is not None else prepare(cfg['payload'])
     from storage_image import model_disk
+    if payload.stat().st_size >= cfg.get('ram_gib',1)*(1<<30)-(32<<20): raise RuntimeError('Model payload exceeds guest RAM')
     disk = model_disk(payload)
     cmd = command(ELF, None, cfg['accel'], cfg['cores'], cfg['port'], ram_gib=cfg.get('ram_gib',1), disk=disk)
     d = Path(tempfile.mkdtemp(prefix='aicore-qmp-', dir='/tmp'))
@@ -236,7 +237,7 @@ def health(s):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog='Run ./aicore.sh setup once on Mac. Browser control: ./aicore.sh ui. Health is manual; avoid during chat.')
-    parser.add_argument('action', nargs='?', default='help', choices=['help','build','start','stop','restart','rebuild','status','health','logs','open'])
+    parser.add_argument('action', nargs='?', default='help', choices=['help','build','start','stop','restart','rebuild','status','health','logs','open','load-model','unload-model'])
     parser.add_argument('--cores', type=int, choices=range(1,9))
     parser.add_argument('--port', type=int, metavar='PORT')
     parser.add_argument('--ram-gib',type=int,choices=RAM_GIB_CHOICES)
@@ -259,6 +260,10 @@ def main():
             if s: print(f"Running: PID {s['pid']}, {s['accel']}, {s['cores']} vCPU requested, http://127.0.0.1:{s['port']}/")
             else: print('Stopped')
         elif a.action == 'health': health(s)
+        elif a.action in ('load-model','unload-model'):
+            if not s: raise RuntimeError('VM not running')
+            req=urllib.request.Request(f"http://127.0.0.1:{s['port']}/system/model/"+('load' if a.action=='load-model' else 'unload'),data=b'',method='POST')
+            with urllib.request.urlopen(req,timeout=600) as r: print(json.dumps(json.load(r),indent=2))
         elif a.action == 'open':
             if not s: raise RuntimeError('VM not running')
             subprocess.run(['open', f"http://127.0.0.1:{s['port']}/"], check=True)

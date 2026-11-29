@@ -13,7 +13,7 @@ from mac_control import ROOT, STATE, LOG, META
 from public_api import Publisher
 
 ASSETS = ROOT / 'tools/devui'
-ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','update-rebuild','status','health','publish','unpublish'))
+ACTIONS = frozenset(('setup','build','start','stop','restart','rebuild','update-rebuild','status','health','publish','unpublish','load-model','unload-model'))
 LAUNCH = frozenset(('start','restart','rebuild','update-rebuild'))
 
 
@@ -35,8 +35,42 @@ def tail(path):
         return ''
 
 
+def catalog(root=None):
+    """List only regular GGUF v3 files within the repository model directory."""
+    root=(root or ROOT/'models').resolve()
+    models=[]
+    if not root.is_dir(): return models
+    for folder, dirs, files in os.walk(root, followlinks=False):
+        dirs[:]=sorted(d for d in dirs if not (Path(folder)/d).is_symlink())
+        for name in sorted(files):
+            if not name.lower().endswith('.gguf'): continue
+            p=Path(folder)/name
+            try:
+                if p.is_symlink() or not p.is_file(): continue
+                rel=p.relative_to(root).as_posix()
+                if len(rel.encode())>512: continue
+                with p.open('rb') as f:
+                    if f.read(8)!=b'GGUF\x03\x00\x00\x00': continue
+                models.append({'id':rel,'bytes':p.stat().st_size})
+                if len(models)>=256:return models
+            except OSError: continue
+    return models
+
+
+def catalog_payload(value):
+    if not isinstance(value,str) or len(value.encode())>512 or '\x00' in value: raise ValueError('Invalid model selection')
+    if value=='official': return ''
+    root=(ROOT/'models').resolve(); rel=Path(value)
+    if rel.is_absolute() or '..' in rel.parts or not value.lower().endswith('.gguf'):raise ValueError('Select a model from models/')
+    path=root/rel
+    if path.resolve()!=path or not path.is_file():raise ValueError('Model must be a regular file inside models/')
+    with path.open('rb') as f:
+        if f.read(8)!=b'GGUF\x03\x00\x00\x00':raise ValueError('GGUF v3 required')
+    return str(path)
+
+
 def command(data, port):
-    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel','publish','ram_gib'}:
+    if not isinstance(data, dict) or set(data) - {'action','cores','port','accel','publish','ram_gib','model'}:
         raise ValueError('Unknown request fields')
     a = data.get('action')
     if not isinstance(a, str) or a not in ACTIONS:
@@ -53,6 +87,7 @@ def command(data, port):
             ram=data['ram_gib']
             if type(ram) is not int or ram not in (1,2,4,8,16,32,64): raise ValueError('Invalid RAM size')
             args += ['--ram-gib',str(ram)]
+        if 'model' in data: args += ['--payload',catalog_payload(data['model'])]
     elif set(data) != {'action'}:
         raise ValueError('Options apply only to start/restart/rebuild/update-rebuild')
     return args
@@ -85,7 +120,7 @@ class Control:
                 elif action=='unpublish':
                     self.publisher.stop(); code=0
                 else:
-                    if action in ('stop','restart','rebuild','update-rebuild'): self.publisher.stop()
+                    if action in ('stop','restart','rebuild','update-rebuild','unload-model','load-model'): self.publisher.stop()
                     result=self.runner(args,cwd=ROOT,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,env={**os.environ,'PYTHONUNBUFFERED':'1'},check=False)
                     code=result.returncode
                     if code==0 and publish:
@@ -104,6 +139,11 @@ class Control:
             raw=json.loads((self.state/'instance.json').read_text())
             instance={k:raw[k] for k in ('cores','port','accel','pid')}
             instance['ram_gib']=raw.get('ram_gib',1)
+            payload=raw.get('payload')
+            if payload:
+                try: instance['model']=Path(payload).resolve().relative_to((ROOT/'models').resolve()).as_posix()
+                except ValueError: instance['model']='custom'
+            else: instance['model']='official'
         except (OSError,ValueError,KeyError,TypeError): instance=None
         return {'job':job,'instance':instance,'source':source_info(),'public_api':self.publisher.snapshot(),'action_log':tail(self.log),'qemu_log':tail(self.state/'qemu.log')}
 
@@ -124,6 +164,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid_host(): return self.send_json(403,{'error':'Invalid Host'})
         control=self.server.control
+        if self.path=='/api/models': return self.send_json(200,{'models':catalog()})
         if self.path=='/api/state':
             # Token also protects against cross-origin request forgery; never log it.
             return self.send_json(200,{**control.snapshot(),'token':control.token})

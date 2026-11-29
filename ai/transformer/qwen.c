@@ -39,7 +39,7 @@ ALLOC(x,c.dim);ALLOC(n,c.dim);ALLOC(tmp,c.dim);ALLOC(q,q);ALLOC(att,q);ALLOC(k,k
 #undef ALLOC
 s->quant=(Q8*)p;return 1;}
 static void quant(QWState*s,const float*x,unsigned n){q8_quantize(x,s->quant,n);}
-static void mv(QWState*s,const Q8*w,const GgTensor*g,const float*x,float*y,unsigned r,unsigned n){if(!g||g->type==8)q8_matvec(g?(const Q8*)g->data:w,s->quant,y,r,n,s->dot);else gguf_matvec(g,x,y);}
+static void mv(QWState*s,const Q8*w,const GgTensor*g,const float*x,float*y,unsigned r,unsigned n){if(!g||g->type==8)q8_matvec(g?(const Q8*)g->data:w,s->quant,y,r,n,s->dot);else gguf_matvec_dispatch(g,x,y,s->dot);}
 static void rope_pair(float*x,const float*cs,const float*sn,unsigned hd,int adjacent){if(!adjacent){rope(x,cs,sn,hd);return;}for(unsigned i=0;i<hd/2;i++){float a=x[2*i],b=x[2*i+1];x[2*i]=a*cs[i]-b*sn[i];x[2*i+1]=b*cs[i]+a*sn[i];}}
 int qw_step(QWState*s,unsigned token,float*logits){const QWModel*m=s->m;QWConfig c=m->c;const GgModel*g=m->gg;float eps=g?g->eps:1e-6f;int adjacent=g&&g->arch==2;if(token>=c.vocab||s->pos>=s->cap)return 0;unsigned pos=s->pos,hd=c.hd,q=c.heads*hd,k=c.kv*hd;float cs[128],sn[128];rope_angles(m->rope,hd,pos,cs,sn);if(g){if(!gguf_row(&g->emb,token,s->x))return 0;if(g->arch==3){float scale=sqroot((float)c.dim);for(unsigned j=0;j<c.dim;j++)s->x[j]*=scale;}}else{const Q8*emb=m->emb+(size_t)token*c.dim/32;for(unsigned i=0;i<c.dim/32;i++){float scale=half_float(emb[i].scale);for(unsigned j=0;j<32;j++)s->x[i*32+j]=scale*emb[i].v[j];}}
 for(unsigned i=0;i<c.layers;i++){const QWLayer*l=&m->l[i];const GgLayer*a=g?&g->l[i]:0;rms(s->n,s->x,a?a->an:l->an,c.dim,eps);quant(s,s->n,c.dim);mv(s,a?0:l->q,a?&a->q:0,s->n,s->q,q,c.dim);mv(s,a?0:l->k,a?&a->k:0,s->n,s->k,k,c.dim);mv(s,a?0:l->v,a?&a->v:0,s->n,s->v,k,c.dim);

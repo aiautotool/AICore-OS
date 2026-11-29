@@ -1,5 +1,6 @@
 #include "gguf.h"
 #include "q8.h"
+#include "cpu.h"
 /* Bounded cursor; never dereference an unaligned on-disk scalar. */
 typedef struct {const unsigned char *p;size_t n;int bad;} Cur;
 typedef struct {const unsigned char*p;size_t n;} Str;
@@ -22,6 +23,58 @@ int gguf_decode(unsigned t,const unsigned char*p,float*y){if(t==0){*y=f32(le32(p
  if(t==14){float d=half(p+208);for(unsigned g=0;g<2;g++)for(unsigned i=0;i<32;i++)for(unsigned j=0;j<4;j++){unsigned a=p[g*64+i+(j&1)*32],hi=p[128+g*32+i];int v=(int)(((a>>(4*(j>>1)))&15)|(((hi>>(2*j))&3)<<4))-32;unsigned k=g*128+j*32+i;y[k]=d*(int8_t)p[192+k/16]*v;}return 1;}return 0;}
 int gguf_row(const GgTensor*t,unsigned r,float*y){if(!t->data||r>=t->rows)return 0;unsigned b=block(t->type),s=bsize(t->type);const unsigned char*p=t->data+r*t->stride;for(unsigned i=0;i<t->cols;i+=b,p+=s)if(!gguf_decode(t->type,p,y+i))return 0;return 1;}
 void gguf_matvec(const GgTensor*t,const float*x,float*y){unsigned b=block(t->type),s=bsize(t->type);float tmp[256];for(unsigned r=0;r<t->rows;r++){const unsigned char*p=t->data+r*t->stride;float sum=0;for(unsigned i=0;i<t->cols;i+=b,p+=s){gguf_decode(t->type,p,tmp);for(unsigned j=0;j<b;j++)sum+=tmp[j]*x[i+j];}y[r]=sum;}}
+/* Packed K-quant float activation kernels; weights stay compressed. */
+#define KERNEL(NAME,L,ATTR) \
+ATTR static void NAME(const GgTensor*t,const float*x,float*y){ \
+ typedef unsigned char B __attribute__((vector_size(L))); \
+ typedef unsigned int U __attribute__((vector_size(4*L))); \
+ typedef int I __attribute__((vector_size(4*L))); \
+ typedef float F __attribute__((vector_size(4*L))); \
+ unsigned sz=bsize(t->type); \
+ for(unsigned r=0;r<t->rows;r++){F acc={0};const unsigned char*p=t->data+r*t->stride; \
+ for(unsigned k=0;k<t->cols;k+=256,p+=sz){ \
+ if(t->type==12||t->type==13){float d=half(p),m=half(p+2);const unsigned char*s=p+4,*h=p+16,*q=t->type==12?h:h+32; \
+ for(unsigned j=0;j<8;j++){unsigned sc=j<4?s[j]&63:(s[j+4]&15)|((s[j-4]>>6)<<4),mn=j<4?s[j+4]&63:(s[j+4]>>4)|((s[j]>>6)<<4); \
+ for(unsigned i=0;i<32;i+=L){B qb,hb;F a;__builtin_memcpy(&qb,q+(j/2)*32+i,L);U v=(__builtin_convertvector(qb,U)>>(4*(j&1)))&15u; \
+ if(t->type==13){__builtin_memcpy(&hb,h+i,L);v|=((__builtin_convertvector(hb,U)>>j)&1u)<<4;} \
+ __builtin_memcpy(&a,x+k+j*32+i,4*L);F w=__builtin_convertvector(v,F)*(d*sc)-m*mn;acc+=w*a;}} \
+ }else{float d=half(p+208);for(unsigned g=0;g<2;g++)for(unsigned j=0;j<4;j++)for(unsigned i=0;i<32;i+=L){B lo,hi;F a; \
+ __builtin_memcpy(&lo,p+g*64+i+(j&1)*32,L);__builtin_memcpy(&hi,p+128+g*32+i,L); \
+ U v=((__builtin_convertvector(lo,U)>>(4*(j>>1)))&15u)|(((__builtin_convertvector(hi,U)>>(2*j))&3u)<<4); \
+ unsigned o=g*128+j*32+i;__builtin_memcpy(&a,x+k+o,4*L);F w=__builtin_convertvector(__builtin_convertvector(v,I)-32,F)*(d*(int8_t)p[192+o/16]);acc+=w*a;}}} \
+ float sum=0;for(unsigned j=0;j<L;j++)sum+=acc[j];y[r]=sum;}}
+#ifdef __aarch64__
+KERNEL(k_neon,4,)
+#else
+KERNEL(k_avx2,8,__attribute__((target("avx2"))))
+KERNEL(k_avx512,16,__attribute__((target("avx512f,avx512bw"))))
+static int k512_ready(void){unsigned a,b,c,d;cpuid(7,0,&a,&b,&c,&d);if((b&((1u<<16)|(1u<<30)))!=((1u<<16)|(1u<<30)))return 0;__asm__ volatile("xgetbv":"=a"(a),"=d"(d):"c"(0u));return (a&0xe6)==0xe6;}
+#endif
+const char *gguf_k_backend(Dot32 dot){
+#ifdef __aarch64__
+ return dot==dot_arm_neon||dot==dot_arm_dp?"NEON":"scalar";
+#else
+ return dot==dot_avx2||dot==dot_vnni?(k512_ready()?"AVX-512":"AVX2"):"scalar";
+#endif
+}
+void gguf_matvec_dispatch(const GgTensor*t,const float*x,float*y,Dot32 dot){if(t->type>=12&&t->type<=14){
+#ifdef __aarch64__
+ if(dot==dot_arm_neon||dot==dot_arm_dp){k_neon(t,x,y);return;}
+#else
+ if(dot==dot_avx2||dot==dot_vnni){if(k512_ready())k_avx512(t,x,y);else k_avx2(t,x,y);return;}
+#endif
+ }gguf_matvec(t,x,y);}
+#ifdef AICORE_TEST_K
+int gguf_test_k(const GgTensor*t,const float*x,float*y,unsigned mode){
+#ifdef __aarch64__
+ if(mode==1){k_neon(t,x,y);return 1;}
+#else
+ if(mode==1&&__builtin_cpu_supports("avx2")){k_avx2(t,x,y);return 1;}
+ if(mode==2&&__builtin_cpu_supports("avx2")&&k512_ready()){k_avx512(t,x,y);return 1;}
+#endif
+ return 0;}
+#endif
+#undef KERNEL
 static float root(float x){float y;
 #ifdef __aarch64__
 __asm__("fsqrt %s0,%s1":"=w"(y):"w"(x));

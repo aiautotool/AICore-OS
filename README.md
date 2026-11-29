@@ -86,3 +86,7 @@ Native storage preview: [RUN-STORAGE.md](RUN-STORAGE.md).
 ## GGUF model engine preview
 
 See [RUN-GGUF.md](RUN-GGUF.md) for native GGUF v3 token-ID inference, supported architecture and quantization subsets, disk loading and test instructions. Text chat remains on the AQW/ATK1 path until native GGUF tokenizers are implemented.
+
+### Universal Model Engine iteration 2
+
+See [RUN-UNIVERSAL.md](RUN-UNIVERSAL.md).

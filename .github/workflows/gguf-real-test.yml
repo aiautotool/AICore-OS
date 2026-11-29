@@ -1,0 +1,47 @@
+name: Real GGUF native acceptance
+on:
+  push:
+    branches: [v0.12-real-gguf-acceptance]
+  workflow_dispatch:
+    inputs:
+      size:
+        description: Real Qwen3 Q4_K_M model size
+        type: choice
+        options: ['0.6B', '1.7B', '4B', '8B', 'all']
+        default: '0.6B'
+permissions:
+  contents: read
+jobs:
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: ['0.6B', '1.7B', '4B', '8B']
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' || inputs.size == 'all' || inputs.size == matrix.size
+      - name: Build guest and provision reference-only host tools
+        if: github.event_name == 'push' || inputs.size == 'all' || inputs.size == matrix.size
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 gcc binutils make
+          make -j2 all
+          python3 -m venv .venv
+          .venv/bin/pip install huggingface_hub tokenizers
+      - name: Download real GGUF and test native TCP tokenization, chat and SSE
+        if: github.event_name == 'push' || inputs.size == 'all' || inputs.size == matrix.size
+        env:
+          MODEL_SIZE: ${{ matrix.size }}
+        run: |
+          free -h
+          df -h .
+          .venv/bin/python tools/real_gguf_acceptance.py --arch x86_64 --size "$MODEL_SIZE" --cores 2 --max-tokens 4
+      - uses: actions/upload-artifact@v4
+        if: always() && (github.event_name == 'push' || inputs.size == 'all' || inputs.size == matrix.size)
+        with:
+          name: real-gguf-${{ matrix.size }}
+          path: |
+            build/real-*.json
+            build/gguf-*.log

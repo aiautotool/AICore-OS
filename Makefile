@@ -92,7 +92,7 @@ bench: | build
 	./build/bench
 .PHONY: qwen-test
 qwen-test: | build
-	$(CC) -O2 -std=c11 -Wall -Wextra -fPIC -shared $(INCLUDES) ai/transformer/qwen.c ai/transformer/gguf.c ai/tensor/q8.c tests/test_dispatch.c -o build/libqw.so
+	$(CC) -O2 -ffp-contract=off -DAICORE_TEST_K -std=c11 -Wall -Wextra -fPIC -shared $(INCLUDES) ai/transformer/qwen.c ai/transformer/gguf.c ai/tensor/q8.c tests/test_dispatch.c -o build/libqw.so
 	python3 tests/qwen_test.py
 
 .PHONY: host-runner

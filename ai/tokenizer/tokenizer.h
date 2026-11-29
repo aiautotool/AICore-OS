@@ -2,7 +2,11 @@
 #define TOKENIZER_H
 #include <stdint.h>
 #include <stddef.h>
-typedef struct {const uint32_t *h,*bytes,*offset,*merges,*ranges; const unsigned char *data; unsigned size;} Tok;
+typedef struct Tok Tok;
+struct Tok {const uint32_t *h,*bytes,*offset,*merges,*ranges; const unsigned char *data; unsigned size;
+ unsigned kind,chat_kind,template_present;const void *extra;const unsigned char *types;
+ int (*encode)(const Tok*,const char*,unsigned*,unsigned);
+};
 int tok_open(Tok *t,const void *p,size_t len);
 int tok_encode(const Tok *t,const char *s,unsigned *out,unsigned cap);
 int tok_chat(const Tok *t,const char *s,unsigned *out,unsigned cap);

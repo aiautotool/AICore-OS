@@ -2,6 +2,7 @@
 #define AICORE_GGUF_H
 #include <stddef.h>
 #include <stdint.h>
+#include "q8.h"
 /* GGUF v3 little-endian dense, single-file subset. */
 typedef struct {const unsigned char *data; unsigned type, cols, rows; size_t stride;} GgTensor;
 typedef struct {GgTensor q,k,v,o,gate,up,down;const float *an,*fn,*qn,*kn;} GgLayer;
@@ -10,5 +11,7 @@ typedef struct {unsigned arch,dim,ff,heads,kv,hd,layers,vocab,context,window;flo
 int gguf_open(GgModel*,const void*,size_t);
 int gguf_row(const GgTensor*,unsigned,float*);
 void gguf_matvec(const GgTensor*,const float*,float*);
+void gguf_matvec_dispatch(const GgTensor*,const float*,float*,Dot32);
+const char *gguf_k_backend(Dot32);
 int gguf_decode(unsigned,const unsigned char*,float*);
 #endif

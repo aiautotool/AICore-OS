@@ -29,3 +29,11 @@ for n in ('attn_q','attn_k','attn_v','attn_output','ffn_gate','ffn_up','ffn_down
     r=16 if n in ('attn_k','attn_v') else 32;tensor('blk.0.'+n+'.weight',32,r,[0.]*(32*r))
 h=b'GGUF'+s.pack('<IQQ',3,len(desc),len(meta))+b''.join(meta)+b''.join(desc)
 Path('build/qwen3-chat-fixture.gguf').write_bytes(h+b'\0'*((-len(h))%32)+data)
+
+# Standalone metadata fixture for native SentencePiece score-BPE.
+meta.clear();tokens=['<unk>','<s>','</s>']+[f'<0x{i:02X}>' for i in range(256)]+['▁','a','b','ab','▁ab','é']
+val('tokenizer.ggml.model',8,'llama');val('tokenizer.ggml.bos_token_id',4,1);val('tokenizer.ggml.eos_token_id',4,2)
+val('tokenizer.chat_template',8,'fixture template: deliberately not executed')
+arr('tokenizer.ggml.tokens',8,tokens);arr('tokenizer.ggml.token_type',5,[2,3,3]+[6]*256+[1]*6)
+meta.append(string('tokenizer.ggml.scores')+s.pack('<IIQ',9,6,len(tokens))+s.pack('<%df'%len(tokens),*([-100.] *259+[0.,0.,0.,3.,4.,0.])))
+Path('build/spm-fixture.gguf').write_bytes(b'GGUF'+s.pack('<IQQ',3,0,len(meta))+b''.join(meta))

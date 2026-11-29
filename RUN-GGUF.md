@@ -51,3 +51,7 @@ curl -N http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/
 ```
 
 `chat_ready` and `streaming` must be true before testing. If false, the exact GGUF metadata/architecture may not match the supported tokenizer. Rebuild preserves the configured model disk. The tokenizer is created inside the guest; Python generates a model-independent Unicode category table only during compilation.
+
+## Iteration 2
+
+See [RUN-UNIVERSAL.md](RUN-UNIVERSAL.md) for the new local Model Manager, native GGUF unload/reload, SentencePiece raw tokenizer, K-Quant SIMD and real-model acceptance harness. Older limitations described above apply unless explicitly superseded there.

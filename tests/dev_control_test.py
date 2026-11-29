@@ -84,9 +84,25 @@ class DevTest(unittest.TestCase):
         for ram in (1,2,4,8,16,32,64):
             args=d.command({'action':'rebuild','cores':4,'port':8080,'accel':'hvf','ram_gib':ram},self.port)
             self.assertEqual(args[-2:],['--ram-gib',str(ram)])
+    def test_model_catalog_and_actions(self):
+        from unittest.mock import patch
+        root=self.state/'repo'; models=root/'models';models.mkdir(parents=True)
+        (models/'good.gguf').write_bytes(b'GGUF\x03\x00\x00\x00'+bytes(16))
+        (models/'bad.gguf').write_bytes(b'bad'); (models/'link.gguf').symlink_to(models/'good.gguf')
+        with patch.object(d,'ROOT',root):
+            self.assertEqual(self.request('GET','/api/models')[1]['models'],[{'id':'good.gguf','bytes':24}])
+            base={'action':'restart','cores':4,'port':8080,'accel':'hvf'}
+            for value in ('../good.gguf','bad.gguf','link.gguf','/tmp/model.gguf'):
+                self.assertEqual(self.post(dict(base,model=value))[0],400)
+            self.assertEqual(d.command(dict(base,model='official'),self.port)[-2:],['--payload',''])
+            self.assertEqual(d.command(dict(base,model='good.gguf'),self.port)[-2:],['--payload',str(models/'good.gguf')])
+            self.assertEqual(self.post({'action':'stop','model':'good.gguf'})[0],400)
+            self.release.set()
+            for action in ('load-model','unload-model'):
+                self.assertEqual(self.post({'action':action})[0],202);self.assertEqual(self.wait_job()['job']['exit_code'],0)
     def test_metadata_minimization(self):
         (self.state/'instance.json').write_text(json.dumps({'pid':42,'cores':8,'port':8080,'accel':'hvf','socket':'private','name':'secret','payload':'private'}))
-        s=self.request('GET','/api/state')[1];self.assertEqual(s['instance'],{'pid':42,'cores':8,'port':8080,'accel':'hvf','ram_gib':1})
+        s=self.request('GET','/api/state')[1];self.assertEqual(s['instance'],{'pid':42,'cores':8,'port':8080,'accel':'hvf','ram_gib':1,'model':'custom'})
         (self.state/'qemu.log').write_text('a'*40000);self.assertEqual(len(self.request('GET','/api/state')[1]['qemu_log']),32768)
 
 if __name__=='__main__':unittest.main(verbosity=2)

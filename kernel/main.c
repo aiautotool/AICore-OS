@@ -82,6 +82,8 @@ if(tail<=end&&end-tail>=4&&*(const uint32_t*)tail==0x314b5441u){if(!tok_open(&to
 if(tail<MODEL_BASE||tail>end||!pmm_reserve(&memory,MODEL_BASE,tail-MODEL_BASE)){tokenizer.h=0;print("Cannot reserve model payload.\n");return;}
 size_t need=qw_workspace(&live_model,cap),logit=(size_t)live_model.c.vocab*sizeof(float);if(!need||need>SIZE_MAX-3||((need+3)&~(size_t)3)>SIZE_MAX-logit){tokenizer.h=0;return;}size_t bytes=((need+3)&~(size_t)3)+logit;uint64_t pages=bytes/PMM_PAGE+(bytes%PMM_PAGE!=0),w=pmm_alloc(&memory,pages);if(!w){tokenizer.h=0;print("Insufficient mapped RAM for context.\n");return;}live_pages=pages;live_work=(void*)(uintptr_t)w;live_work_size=need;live_logits=(float*)(uintptr_t)(w+((need+3)&~(size_t)3));live_cap=cap;if(tokenizer.h)print("Native tokenizer: ready\n");print("AQW model ready; direct RAM, context ");putnum(cap);put('\n');}
 static int disk_model;
+static uint64_t gguf_addr,gguf_pages,gguf_meta,gguf_meta_pages;
+static AicFs gguf_fs;static FatFile gguf_fat;static unsigned gguf_disk_kind;static uint64_t gguf_disk_bytes;
 const char *rest_model_format(void){return !live_cap?"none":live_model.gg?"gguf":"aqw";}
 const char *rest_model_arch(void){return !live_cap?"none":live_model.gg&&live_model.gg->arch==3?"gemma":live_model.gg&&live_model.gg->arch==2?"llama":"qwen3";}
 unsigned rest_model_vocab(void){return live_cap?live_model.c.vocab:0;}
@@ -94,7 +96,7 @@ static int load_gguf(AicFs*f,FatFile*fat,unsigned fs,uint64_t bytes){
     qw_from_gguf(&live_model,g);unsigned cap=g->context<1024?g->context:1024;
     size_t need=qw_workspace(&live_model,cap),logit=(size_t)g->vocab*sizeof(float);if(!need||need>SIZE_MAX-3||((need+3)&~(size_t)3)>SIZE_MAX-logit)goto fail;
     size_t total=((need+3)&~(size_t)3)+logit;wp=total/PMM_PAGE+(total%PMM_PAGE!=0);w=pmm_alloc(&memory,wp);if(!w)goto fail;
-    live_work=(void*)(uintptr_t)w;live_pages=wp;live_work_size=need;live_logits=(float*)(uintptr_t)(w+((need+3)&~(size_t)3));live_cap=cap;tokenizer.h=0;disk_model=1;if(g->arch==1&&gguf_tok_open(&tokenizer,&memory,(void*)(uintptr_t)addr,(size_t)bytes,g->vocab))print("GGUF Qwen3 native tokenizer ready\n");else print("GGUF model ready (token IDs only)\n");return 1;
+    live_work=(void*)(uintptr_t)w;live_pages=wp;live_work_size=need;live_logits=(float*)(uintptr_t)(w+((need+3)&~(size_t)3));live_cap=cap;gguf_addr=addr;gguf_pages=pages;gguf_meta=meta;gguf_meta_pages=gp;tokenizer.h=0;disk_model=1;if(gguf_tok_open(&tokenizer,&memory,(void*)(uintptr_t)addr,(size_t)bytes,g->vocab)){if(g->arch!=1||tokenizer.kind!=1)tokenizer.chat_kind=0;print(tokenizer.chat_kind?"GGUF Qwen3 native tokenizer ready\n":"GGUF raw tokenizer ready; chat template unsupported\n");}else print("GGUF model ready (token IDs only)\n");return 1;
 fail:
     live_model.gg=0;live_cap=0;if(w)pmm_free(&memory,w,wp);if(meta)pmm_free(&memory,meta,gp);pmm_free(&memory,addr,pages);print("GGUF rejected or insufficient memory\n");return 0;
 }
@@ -109,7 +111,7 @@ uint64_t storage_cache_hits(void){return disk_cache.hits;}
 uint64_t storage_cache_misses(void){return disk_cache.misses;}
 static int disk_load(void){if(!memory_ok||live_cap)return 0;uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16||*(const uint64_t*)MODEL_BASE==0x314d415257514341ull)return 0;BlockDevice d;AicFs f;FatFile fat;uint64_t h[2],base=0,sectors=0,bytes=0;if(virtio_blk_open(&d))disk_driver=2;else if(nvme_open(&d,&memory))disk_driver=3;else if(ata_open(&d))disk_driver=1;else return 0;disk_bytes=d.sectors<=UINT64_MAX/512?d.sectors*512:0;d=block_cache(&disk_cache,d);
     if(vfs_mount(&f,d)){disk_fs=1;bytes=f.bytes;if(!vfs_read(&f,0,h,sizeof h))return 0;}else if(gpt_partition(d,&base,&sectors)&&fat_model(&fat,d,base,sectors)){disk_fs=2;bytes=fat.bytes;if(!fat_read(&fat,0,h,sizeof h))return 0;}else return 0;
-    if((uint32_t)h[0]==0x46554747u)return load_gguf(&f,&fat,disk_fs,bytes);
+    if((uint32_t)h[0]==0x46554747u){gguf_disk_kind=disk_fs;gguf_disk_bytes=bytes;if(disk_fs==1)gguf_fs=f;else gguf_fat=fat;return load_gguf(&gguf_fs,&gguf_fat,disk_fs,bytes);}
     if(bytes>end-MODEL_BASE||bytes<48||h[0]!=0x314d415257514341ull||h[1]<32||h[1]>bytes-16)return 0;
     if(!pmm_reserve(&memory,MODEL_BASE,bytes))return 0;
     if(!(disk_fs==1?vfs_read(&f,0,(void*)MODEL_BASE,(size_t)bytes):fat_read(&fat,0,(void*)MODEL_BASE,(size_t)bytes))){*(volatile uint64_t*)MODEL_BASE=0;return 0;}
@@ -119,6 +121,15 @@ static void generate(char *p){unsigned ids[T]={0},n=1;char *s;while((s=word(&p))
     print("AI: ");for(unsigned i=1;i<n;i++){print(vocab[ids[i]]);put(' ');}while(n<=T){unsigned id=ai_next(ids,n);if(id==1)break;print(vocab[id]);put(' ');if(n==T)break;ids[n++]=id;}put('\n');}
 static int boot_ok;
 int rest_selftest_ok(void){return boot_ok;}
+/* Requests are serialized by the native HTTP loop. No worker is left active
+ * after qw_step returns. Only GGUF allocations are owned/reclaimable here. */
+int rest_model_unload(void){if(!boot_ok||!memory_ok||!live_cap||!gguf_pages||!live_model.gg)return 0;
+ live_cap=0;disk_model=0;int ok=1;if(tokenizer.h){ok&=pmm_free(&memory,(uintptr_t)tokenizer.h,(tokenizer.size+PMM_PAGE-1)/PMM_PAGE);}tokenizer=(Tok){0};
+ ok&=pmm_free(&memory,(uintptr_t)live_work,live_pages);ok&=pmm_free(&memory,gguf_meta,gguf_meta_pages);ok&=pmm_free(&memory,gguf_addr,gguf_pages);
+ live_pages=gguf_pages=gguf_meta_pages=0;live_work=0;live_logits=0;live_model=(QWModel){0};live_state=(QWState){0};if(!ok)memory_ok=0;return ok;}
+int rest_model_reload(void){return boot_ok&&memory_ok&&!live_cap&&gguf_disk_kind&&load_gguf(&gguf_fs,&gguf_fat,gguf_disk_kind,gguf_disk_bytes);}
+const char *rest_k_backend(void){return gguf_k_backend(active_dot);}
+
 const char *rest_backend(void){
 #ifdef __aarch64__
 return active_dot==dot_arm_dp?"ARM-DotProd":active_dot==dot_arm_neon?"ARM-NEON":"scalar";
@@ -160,7 +171,10 @@ unsigned rest_qwen_context(void){return live_cap;}
 int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out){if(!live_cap||!n||!max||max>=live_cap||n>live_cap-max)return 0;for(unsigned i=0;i<n;i++)if(ids[i]>=live_model.c.vocab)return 0;if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot))return 0;uint64_t t=ticks();for(unsigned i=0;i<n;i++)if(!qw_step(&live_state,ids[i],i+1==n?live_logits:0))return 0;last_prefill=ticks()-t;t=ticks();for(unsigned i=0;i<max;i++){unsigned best=0;for(unsigned j=1;j<live_model.c.vocab;j++)if(live_logits[j]>live_logits[best])best=j;out[i]=best;if(i+1<max&&!qw_step(&live_state,best,live_logits))return 0;}last_decode=ticks()-t;return 1;}
 int rest_tiny(const char *prompt,unsigned max,char *out,size_t cap){unsigned ids[T]={0},n=1,w=0;char token[32];while(*prompt){while(*prompt==' ')prompt++;if(!*prompt)break;unsigned k=0;while(*prompt&&*prompt!=' '){if(k+1>=sizeof token)return 0;token[k++]=*prompt++;}token[k]=0;int id=ai_token(token);if(id<0||n>=T)return 0;ids[n++]=(unsigned)id;}if(n==1)return 0;while(max--){unsigned id=ai_next(ids,n);if(id==1)break;const char *v=vocab[id];if(w){if(w+1>=cap)return 0;out[w++]=' ';}while(*v){if(w+1>=cap)return 0;out[w++]=*v++;}if(n==T)break;ids[n++]=id;}out[w]=0;return 1;}
 
-int rest_chat_ready(void){return live_cap&&tokenizer.h!=0;}
+const char *rest_tokenizer_kind(void){return !live_cap||!tokenizer.h?"none":tokenizer.kind==2?"sentencepiece-bpe":"byte-bpe";}
+int rest_template_present(void){return live_cap&&tokenizer.h&&tokenizer.template_present;}
+int rest_tokenize(const char *prompt,unsigned *ids,unsigned cap){return live_cap&&tokenizer.h?tok_encode(&tokenizer,prompt,ids,cap):-1;}
+int rest_chat_ready(void){return live_cap&&tokenizer.h&&tokenizer.chat_kind;}
 static int chat_run(const char *prompt,unsigned max,char *out,size_t cap,RestChatEmit emit,unsigned *input,unsigned *output,int *stop){
  unsigned ids[128];TokDecoder decoder={{0},0};unsigned written=0;if(!rest_chat_ready()||!max||max>REST_CHAT_MAX_TOKENS||!cap)return 0;
  int n=tok_chat(&tokenizer,prompt,ids,128);if(n<=0||(unsigned)n+max>live_cap)return 0;

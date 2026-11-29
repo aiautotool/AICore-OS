@@ -1,39 +1,83 @@
 CC = gcc
 LD = ld
 OBJCOPY = objcopy
-CFLAGS = -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables
+INCLUDES = -Ikernel/interrupt -Idrivers/firmware -Idrivers/network -Ifs -Inet -Iarch -Ikernel/memory -Ikernel/scheduler -Iai/tensor -Iai/transformer -Iai/tokenizer -Iservices/http
+CFLAGS = $(INCLUDES) -std=c11 -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-stack-protector -fno-pie -fno-pic -m64 -mno-red-zone -mno-avx -msse2 -fno-asynchronous-unwind-tables -fno-unwind-tables
 .PHONY: all test run clean train
 all: build/aicore.img
 build:
 	mkdir -p $@
-build/boot.o: src/boot.S | build
+build/boot.o: boot/bios/boot.S | build
 	$(CC) -m32 -c $< -o $@
 build/boot.bin: build/boot.o
 	$(LD) -m elf_i386 -Ttext 0x7c00 --oformat binary -o $@ $<
-build/entry.o: src/entry.S | build
+build/entry.o: arch/x86_64/entry.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.o: src/kernel.c src/model.h src/weights.h src/q8.h src/cpu.h src/qwen.h src/qw_fixture.h src/rest.h src/pool.h src/smp.h | build
+build/kernel.o: kernel/main.c net/tcp.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h fs/vfs.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h kernel/memory/physical.h ai/transformer/model.h ai/transformer/weights.h ai/tensor/q8.h arch/cpu.h ai/transformer/qwen.h ai/transformer/gguf.h ai/transformer/qw_fixture.h services/http/rest.h kernel/scheduler/pool.h arch/smp.h ai/tokenizer/tokenizer.h ai/tokenizer/gguf_tokenizer.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/q8.o: src/q8.c src/q8.h | build
+build/q8.o: ai/tensor/q8.c ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/qwen.o: src/qwen.c src/qwen.h src/q8.h | build
+build/gguf.o: ai/transformer/gguf.c ai/transformer/gguf.h ai/tensor/q8.h | build
+	$(CC) $(CFLAGS) -Os -ffp-contract=off -c $< -o $@
+build/qwen.o: ai/transformer/qwen.c ai/transformer/gguf.h ai/transformer/qwen.h ai/tensor/q8.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/rest.o: src/rest.c src/rest.h | build
+build/webui_page.h: webui/index.html tools/embed_webui.py | build
+	python3 tools/embed_webui.py $< $@
+build/rest.o: services/http/rest.c net/tcp.h net/config.h build/webui_page.h kernel/interrupt/interrupt.h drivers/firmware/discovery.h drivers/network/rtl8139.h kernel/memory/vmm.h kernel/memory/pmm.h kernel/memory/physical.h services/http/rest.h | build
+	$(CC) $(CFLAGS) -Ibuild -Os -c $< -o $@
+build/pool.o: kernel/scheduler/pool.c kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/pool.o: src/pool.c src/pool.h | build
+build/smp.o: arch/x86_64/smp.c arch/smp.h kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/smp.o: src/smp.c src/smp.h src/pool.h | build
-	$(CC) $(CFLAGS) -c $< -o $@
-build/ap.o: src/ap.S | build
+build/ap.o: arch/x86_64/ap.S | build
 	$(CC) -m64 -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o src/link.ld
-	$(LD) -m elf_x86_64 -T src/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/rest.o build/pool.o build/smp.o build/ap.o
+build/tokenizer.o: ai/tokenizer/tokenizer.c ai/tokenizer/tokenizer.h services/http/rest.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/physical.o: kernel/memory/physical.c kernel/memory/physical.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/pmm.o: kernel/memory/pmm.c kernel/memory/pmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+PLATFORM_OBJ = build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+build/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | build
+	$(CC) $(CFLAGS) -mgeneral-regs-only -Os -c $< -o $@
+build/interrupt_asm.o: arch/x86_64/interrupt.S | build
+	$(CC) -m64 -c $< -o $@
+build/discovery.o: drivers/firmware/discovery.c drivers/firmware/discovery.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/pci.o: drivers/pci/pci.c drivers/firmware/discovery.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/storage.o: fs/storage.c fs/storage.h fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/vfs.o: fs/vfs.c fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/nvme.o: drivers/storage/nvme.c fs/storage.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/virtio_blk.o: drivers/storage/virtio_blk.c fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/ata.o: drivers/storage/ata.c fs/vfs.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/ethernet.o: net/ethernet.c net/ethernet.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/rtl8139.o: drivers/network/rtl8139.c net/tcp.h net/config.h drivers/network/rtl8139.h drivers/firmware/discovery.h net/ethernet.h kernel/memory/pmm.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/tcp.o: net/tcp.c net/tcp.h net/ethernet.h services/http/rest.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/udp.o: net/udp.c net/udp.h net/ethernet.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/netconfig.o: net/config.c net/config.h net/udp.h net/ethernet.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
+	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin
 	python3 tools/image.py $^
 test: | build
-	$(CC) -std=c11 -O2 -Wall -Wextra -Isrc tools/test.c -o build/test
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/test.c -o build/test
 	./build/test
 run: all
 	qemu-system-x86_64 -machine pc -cpu qemu64 -m 64M -smp 1 -drive file=build/aicore.img,format=raw,if=ide -display none -serial stdio -monitor none -no-reboot
@@ -44,39 +88,96 @@ clean:
 
 .PHONY: bench
 bench: | build
-	$(CC) -O3 -std=c11 -Wall -Wextra -Isrc tools/bench.c src/q8.c -o build/bench
+	$(CC) -O3 -std=c11 -Wall -Wextra $(INCLUDES) tools/bench.c ai/tensor/q8.c -o build/bench
 	./build/bench
 .PHONY: qwen-test
 qwen-test: | build
-	$(CC) -O2 -std=c11 -Wall -Wextra -fPIC -shared -Isrc src/qwen.c src/q8.c tools/test_dispatch.c -o build/libqw.so
-	python3 tools/qwen_test.py
+	$(CC) -O2 -ffp-contract=off -DAICORE_TEST_K -std=c11 -Wall -Wextra -fPIC -shared $(INCLUDES) ai/transformer/qwen.c ai/transformer/gguf.c ai/tensor/q8.c tests/test_dispatch.c -o build/libqw.so
+	python3 tests/qwen_test.py
 
 .PHONY: host-runner
 host-runner: | build
-	$(CC) -O3 -Wall -Wextra -Isrc tools/runner.c src/qwen.c src/q8.c src/pool.c -pthread -o build/qwen-run
+	$(CC) -O3 -Wall -Wextra $(INCLUDES) tools/runner.c ai/transformer/qwen.c ai/transformer/gguf.c ai/tensor/q8.c kernel/scheduler/pool.c -pthread -o build/qwen-run
 .PHONY: vm-test
 vm-test: all
 	$(MAKE) qwen-test
 	$(MAKE) all
-	python3 tools/vm_test.py
+	python3 tests/vm_test.py
 
 .PHONY: native-guest-test
 native-guest-test: all
 	python3 tools/ram_payload.py build/fixture.aqw build/fixture.ram
-	$(CC) -O2 -Wall -Wextra tools/native_guest_test.c -o build/native_guest_test
+	$(CC) -O2 -Wall -Wextra tests/native_guest_test.c -o build/native_guest_test
 	./build/native_guest_test $$(nm build/kernel.elf | awk '$$3=="kmain"{print $$1}') $$(nm build/kernel.elf | awk '$$3=="__bss_start"{print $$1}')
 
 .PHONY: rest-test run-rest
 rest-test: all
 	python3 tools/ram_payload.py build/fixture.aqw build/fixture.ram
-	$(CC) -O2 -Wall -Wextra tools/native_rest_test.c -o build/native_rest_test
-	python3 tools/rest_test.py
+	$(CC) -O2 -Wall -Wextra tests/native_rest_test.c -o build/native_rest_test
+	python3 tests/rest_test.py
 run-rest: all
 	qemu-system-x86_64 -machine pc -cpu max -m 64M -smp 1 -drive file=build/aicore.img,format=raw,if=ide,snapshot=on -display none -serial stdio -chardev socket,id=api,host=127.0.0.1,port=8080,server=on,wait=off -serial chardev:api -monitor none -no-reboot -nic none
 
 .PHONY: smp-bench
 smp-bench: | build
-	$(CC) -O3 -Wall -Wextra -Isrc tools/smp_bench.c src/pool.c src/q8.c -pthread -o build/smp-bench
+	$(CC) -O3 -Wall -Wextra $(INCLUDES) tools/smp_bench.c kernel/scheduler/pool.c ai/tensor/q8.c -pthread -o build/smp-bench
 	./build/smp-bench 1
 	./build/smp-bench 2
 	./build/smp-bench 4
+
+.PHONY: chat-test
+chat-test: all
+	$(CC) -O2 -Wall -Wextra tests/native_rest_test.c -o build/native_rest_test
+	python3 tests/chat_test.py
+
+.PHONY: pmm-test
+pmm-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/memory kernel/memory/pmm.c tests/pmm_test.c -o build/pmm-test
+	./build/pmm-test
+
+.PHONY: vmm-test
+vmm-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/memory kernel/memory/pmm.c kernel/memory/vmm.c tests/vmm_test.c -o build/vmm-test
+	./build/vmm-test
+
+.PHONY: platform-test uefi
+platform-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/platform_test.c drivers/firmware/discovery.c fs/vfs.c net/ethernet.c -o build/platform-test
+	./build/platform-test
+uefi:
+	$(MAKE) -C boot/uefi
+
+.PHONY: net-test
+net-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) net/ethernet.c net/tcp.c net/udp.c tests/tcp_test.c -o build/net-test
+	./build/net-test
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) net/ethernet.c net/udp.c net/config.c tests/net_config_test.c -o build/net-config-test
+	./build/net-config-test
+
+.PHONY: physical-test
+physical-test: | build
+	$(CC) -O2 -std=c11 -Wall -Wextra $(INCLUDES) tests/physical_test.c kernel/memory/physical.c kernel/memory/pmm.c drivers/firmware/discovery.c -o build/physical-test
+	./build/physical-test
+
+.PHONY: storage-test
+storage-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/storage_test.c fs/storage.c -o build/storage-test
+	python3 -c 'from pathlib import Path; Path("build/storage-payload").write_bytes(bytes(i%251 for i in range(1536))); Path("build/storage-test.img").unlink(missing_ok=True)'
+	python3 tools/fat_model_disk.py build/storage-payload build/storage-test.img
+	./build/storage-test build/storage-test.img
+	python3 tests/storage_image_test.py
+
+.PHONY: gguf-test
+gguf-test: qwen-test
+	python3 tests/gguf_test.py
+
+build/unicode_ranges.h: tools/unicode_ranges.py | build
+	python3 $< $@
+build/gguf_tokenizer.o: ai/tokenizer/gguf_tokenizer.c ai/tokenizer/gguf_tokenizer.h build/unicode_ranges.h | build
+	$(CC) $(CFLAGS) -Ibuild -Os -c $< -o $@
+
+.PHONY: gguf-chat-test
+gguf-chat-test: build/unicode_ranges.h
+	python3 tests/gguf_chat_fixture.py
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) -Ibuild ai/tokenizer/gguf_tokenizer.c ai/tokenizer/tokenizer.c kernel/memory/pmm.c tests/gguf_tokenizer_test.c -o build/gguf-tokenizer-test
+	./build/gguf-tokenizer-test

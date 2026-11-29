@@ -1,3 +1,7 @@
+# AICore OS v0.5 — Native Chat Preview
+
+See [RUN-NATIVE-CHAT.md](RUN-NATIVE-CHAT.md) for the new guest-native tokenizer, single-turn chat and Docker console. The original v0.4 notes below are baseline history, not evidence that the new preview has passed real Qwen3 VM acceptance.
+
 # AICore OS v0.4 — Experimental Multicore Edition
 
 Native x86-64 guest. BIOS bootloader, freestanding C/ASM kernel, Q8 tensor engine, Qwen3-shaped Transformer and HTTP/JSON over QEMU virtual COM2. No Linux/POSIX/libc inside the guest. Host build/provisioning/testing may use Linux and Python.
@@ -60,7 +64,29 @@ Local test using compiled code without VM (does not prove boot):
 
 ```
 make all qwen-test all host-runner rest-test native-guest-test smp-bench
-python tools/smp_model_test.py
+python tests/smp_model_test.py
 ```
 
 GitHub Actions workflow: `.github/workflows/qwen3-vm-acceptance.yml`. Run manually on a repository containing this code. TCG default verifies functionality only; KVM requires accessible `/dev/kvm`. Workflow is prepared, not executed remotely. Source docs in `docs/v03/` describe old versions only.
+
+### macOS one-command control
+
+See [RUN-MAC.md](RUN-MAC.md) for `./aicore.sh setup`, `rebuild`, `start`, `stop`, `status`, `health`, `logs` and `open` on Apple Silicon.
+
+### Mac browser development control
+
+Run `./aicore.sh ui` to open the local Dev Control dashboard (port 8765). Build, rebuild, start, stop, restart and inspect logs without typing shell commands. See [RUN-MAC.md](RUN-MAC.md). This is host-only; the embedded OS WebUI remains separate.
+
+## v0.10 native network preview
+
+See [RUN-NET.md](RUN-NET.md). Default Mac launcher uses ARM VirtIO-MMIO Net and guest IPv4/TCP/HTTP; legacy UART HTTP remains an opt-in diagnostic. Not yet physical-LAN or production TCP acceptance.
+
+Native storage preview: [RUN-STORAGE.md](RUN-STORAGE.md).
+
+## GGUF model engine preview
+
+See [RUN-GGUF.md](RUN-GGUF.md) for native GGUF v3 token-ID inference, supported architecture and quantization subsets, disk loading and test instructions. Text chat remains on the AQW/ATK1 path until native GGUF tokenizers are implemented.
+
+### Universal Model Engine iteration 2
+
+See [RUN-UNIVERSAL.md](RUN-UNIVERSAL.md).

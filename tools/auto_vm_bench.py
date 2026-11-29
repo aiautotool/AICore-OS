@@ -13,10 +13,10 @@ def cmd(*a):subprocess.run(list(map(str,a)),check=True)
 def provision(revision):
     if CACHE.is_file() and PAYLOAD.is_file():
         m=json.loads(CACHE.read_text())
-        if m.get('revision')==revision and m.get('payload_sha256')==sha(PAYLOAD) and (MODEL/'tokenizer.json').is_file() and (MODEL/'config.json').is_file():
+        if m.get('tokenizer_format')=='ATK1' and m.get('revision')==revision and m.get('payload_sha256')==sha(PAYLOAD) and (MODEL/'tokenizer.json').is_file() and (MODEL/'config.json').is_file():
             print('Verified cached model payload.',flush=True);return m
     cmd(sys.executable,'tools/qwen3_check.py','prepare','--revision',revision)
-    m={'source':'Qwen/Qwen3-0.6B','revision':revision,'format':'AQW Q8 per 32 weights','payload_bytes':PAYLOAD.stat().st_size,'payload_sha256':sha(PAYLOAD),'provisioning':'automatic on host, then QEMU RAM handoff'}
+    m={'tokenizer_format':'ATK1','source':'Qwen/Qwen3-0.6B','revision':revision,'format':'AQW Q8 per 32 weights','payload_bytes':PAYLOAD.stat().st_size,'payload_sha256':sha(PAYLOAD),'provisioning':'automatic on host, then QEMU RAM handoff'}
     CACHE.write_text(json.dumps(m,indent=2));return m
 def request(port,path,body=None,timeout=600):
     c=http.client.HTTPConnection('127.0.0.1',port,timeout=timeout)
@@ -25,6 +25,25 @@ def request(port,path,body=None,timeout=600):
         r=c.getresponse();b=json.loads(r.read());t=time.monotonic();
         if r.status!=200:raise RuntimeError(f'{path}: {r.status} {b}')
         return b,a,t
+    finally:c.close()
+def request_sse(port,body,timeout):
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=timeout)
+    try:
+        start=time.monotonic();c.request('POST','/v1/chat/completions',json.dumps(dict(body,stream=True)),{'Content-Type':'application/json','Connection':'close'})
+        r=c.getresponse();assert r.status==200 and r.chunked and r.getheader('Content-Type').startswith('text/event-stream')
+        fragments=[];first=None;finish=None;role=False
+        while True:
+            line=r.readline();assert line.startswith(b'data: ') and r.readline()==b'\n',line
+            if line.strip()==b'data: [DONE]':break
+            event=json.loads(line[6:]);assert 'error' not in event,event
+            choice=event['choices'][0];delta=choice['delta']
+            if delta.get('role')=='assistant':role=True
+            if delta.get('content'):
+                if first is None:first=time.monotonic()-start
+                fragments.append(delta['content'])
+            if choice['finish_reason'] is not None:finish=choice['finish_reason']
+        assert r.read()==b'' and role and finish in ('stop','length')
+        return {'text':''.join(fragments),'finish_reason':finish,'ttft_text_wall_seconds':first,'wall_seconds':time.monotonic()-start,'content_events':len(fragments)}
     finally:c.close()
 def calibrate(port):
     rates=[];uncert=[]
@@ -55,7 +74,8 @@ def vm_case(qemu,args,n,ids,tok):
             boot_elapsed=time.monotonic()-boot_start
             for mark in ('Reference logits: PASS','Q8 selftest: PASS','Qwen architecture fixture: PASS',f'AI workers: {n}\n','AI worker matrix selftest: PASS','AQW model ready; direct RAM'):
                 if mark not in serial:raise RuntimeError(f'Missing {mark!r}: {log}')
-            if not request(port,'/health',timeout=20)[0]['qwen_loaded']:raise RuntimeError('Model not loaded')
+            health=request(port,'/health',timeout=20)[0]
+            if not health['qwen_loaded'] or not health.get('chat_ready'):raise RuntimeError('Model/tokenizer not loaded')
             if request(port,'/clock',timeout=20)[0]['workers']!=n:raise RuntimeError('Guest worker count mismatch')
             hz,uncert=calibrate(port) if args.accel=='kvm' else (None,None)
             req={'model':'aicore-aqw','tokens':ids,'max_tokens':args.tokens}
@@ -69,6 +89,18 @@ def vm_case(qemu,args,n,ids,tok):
                     item.update(prefill_tok_s=len(ids)*hz/out['prefill_ticks'],decode_tok_s=(args.tokens-1)*hz/out['decode_ticks'] if args.tokens>1 else None)
                 samples.append(item)
             result={'cores':n,'boot_observed_seconds':boot_elapsed,'output_ids':warm['tokens'],'output_text':tok.decode(warm['tokens'],skip_special_tokens=True),'tsc_hz':hz,'calibration_relative_uncertainty':uncert,'samples':samples,'serial_log':str(log.relative_to(ROOT))}
+            chat=request(port,'/v1/chat/completions',{'model':'qwen3:0.6b','messages':[{'role':'user','content':args.prompt}],'max_tokens':args.tokens,'temperature':0,'stream':False},args.timeout)[0]
+            expected_ids=[]
+            for x in warm['tokens']:
+                if x in (tok.convert_tokens_to_ids('<|im_end|>'),tok.convert_tokens_to_ids('<|endoftext|>')):break
+                expected_ids.append(x)
+            expected=tok.decode(expected_ids,skip_special_tokens=True)
+            if chat['usage']['prompt_tokens']!=len(ids) or chat['choices'][0]['message']['content']!=expected:raise RuntimeError(f'Native text chat differs from token endpoint: {chat!r}, expected {expected!r}')
+            result['native_chat']=chat
+            stream=request_sse(port,{'model':'qwen3:0.6b','messages':[{'role':'user','content':args.prompt}],'max_tokens':args.tokens,'temperature':0},args.timeout)
+            if stream['text']!=chat['choices'][0]['message']['content'] or stream['finish_reason']!=chat['choices'][0]['finish_reason']:raise RuntimeError(f'SSE differs from non-stream chat: {stream!r}')
+            result['native_stream']=stream
+            print('PASS real guest SSE equals non-stream chat',flush=True)
             if hz:result.update(prefill_tok_s_median=statistics.median(x['prefill_tok_s'] for x in samples),decode_tok_s_median=statistics.median(x['decode_tok_s'] for x in samples) if args.tokens>1 else None)
             return result
         finally:
@@ -83,6 +115,7 @@ def main():
     if a.accel=='kvm' and not os.access('/dev/kvm',os.R_OK|os.W_OK):raise SystemExit('BLOCKED: /dev/kvm unavailable; use --accel tcg for functional test only')
     if len(a.revision)!=40 or any(c not in '0123456789abcdef' for c in a.revision):p.error('revision must be a pinned 40-character commit SHA')
     BUILD.mkdir(exist_ok=True);cmd('make','all');model=provision(a.revision)
+    cmd(sys.executable,'tests/tokenizer_test.py',MODEL)
     from transformers import AutoTokenizer
     tok=AutoTokenizer.from_pretrained(str(MODEL),local_files_only=True,trust_remote_code=False)
     text=tok.apply_chat_template([{'role':'user','content':a.prompt}],tokenize=False,add_generation_prompt=True,enable_thinking=False);ids=tok.encode(text,add_special_tokens=False)

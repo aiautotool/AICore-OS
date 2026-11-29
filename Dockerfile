@@ -1,7 +1,7 @@
 FROM --platform=linux/amd64 ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    qemu-system-x86 gcc binutils make libc6-dev python3 python3-venv ca-certificates socat \
+    qemu-system-x86 gcc binutils make libc6-dev python3 python3-venv ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/aicore-venv \
     && /opt/aicore-venv/bin/pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \

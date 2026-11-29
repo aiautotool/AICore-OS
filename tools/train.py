@@ -28,7 +28,7 @@ a=torch.tensor([s+[1]*(T+1-len(s)) for s in seqs]); mask=torch.tensor([[i<len(s)
 for _ in range(500):
     opt.zero_grad(); logits=m(a[:,:-1]); loss=F.cross_entropy(logits[mask],a[:,1:][mask]); loss.backward(); opt.step()
 print('training loss',float(loss.detach()))
-path=pathlib.Path(__file__).resolve().parents[1]/'src'/'weights.h'
+path=pathlib.Path(__file__).resolve().parents[1]/'ai'/'transformer'/'weights.h'
 with path.open('w') as f:
     f.write(f'/* Original toy transformer weights. See tools/train.py. */\n#define V {V}\n#define D {D}\n#define T {T}\n')
     f.write('static const char *const vocab[V] = {'+','.join('"'+s+'"' for s in vocab)+'};\n')

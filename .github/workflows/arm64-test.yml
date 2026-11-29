@@ -1,0 +1,58 @@
+name: AICore ARM64 VM acceptance
+on:
+  push:
+    branches: [v0.7-arm64, v0.8-foundation-layout, v0.8-pmm, v0.8-vmm, v0.9-platform, v0.9-webui, v0.10-native-net, v0.10-webui-transport-fix, dev-latest, v0.10-public-api, v0.11-dynamic-memory, v0.11-native-storage, v0.12-gguf, v0.12-gguf-chat, v0.12-model-manager]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      official:
+        description: Test pinned Qwen3-0.6B (downloads model, slower TCG)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler and ARM emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld qemu-system-arm gcc make python3-numpy
+      - name: Build freestanding ELF and verify math
+        run: |
+          make gguf-test gguf-chat-test pmm-test vmm-test physical-test platform-test net-test storage-test
+          make -f Makefile.arm64 arm64
+          gcc -O2 -ffp-contract=off -Iarch tests/arm64_math_test.c -lm -o build/arm64/math-test
+          build/arm64/math-test
+          readelf -h -l build/arm64/aicore.elf
+          test -z "$(nm -u build/arm64/aicore.elf)"
+      - name: Boot actual AArch64 VM and test chat + SSE
+        run: python3 tests/arm64_vm_test.py --cores 1,2,4 --tokens 4
+      - name: Boot ARM with 4 GiB and exercise physical RAM above 4 GiB
+        run: python3 tests/arm64_vm_test.py --ram-gib 4 --cores 2 --tokens 4
+      - name: Boot ARM from persistent VirtIO block model disk
+        run: python3 tests/arm64_vm_test.py --disk --cores 1 --tokens 4
+      - name: Boot ARM model from GPT FAT32
+        run: python3 tests/arm64_vm_test.py --fat --cores 1 --tokens 4
+      - name: Native GGUF token inference from VirtIO block disk
+        run: python3 tests/gguf_vm_test.py --arch arm64
+      - name: Install official model provisioner dependencies
+        if: inputs.official
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+          .venv/bin/pip install 'transformers>=4.51,<5' numpy safetensors huggingface_hub
+      - name: Test official Qwen3 ARM guest
+        if: inputs.official
+        run: .venv/bin/python tests/arm64_vm_test.py --official --cores 1,2 --tokens 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aicore-arm64
+          path: |
+            build/arm64/aicore.elf
+            build/arm64/*.log
+            build/arm64/report.json

@@ -11,13 +11,35 @@ jobs:
       - name: Install host test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 gcc binutils make python3-numpy
+          sudo apt-get install -y qemu-system-x86 gcc binutils make clang lld python3-numpy
       - name: Build and validate host reference
-        run: make all qwen-test
+        run: make all gguf-test gguf-chat-test pmm-test vmm-test physical-test platform-test net-test storage-test uefi
+      - name: macOS controller mock-QMP lifecycle
+        run: bash -n aicore.sh && python3 tests/mac_control_test.py && python3 tests/dev_control_test.py && python3 tests/public_api_test.py && python3 tests/update_control_test.py
+      - name: Run low-address kernel harness (ephemeral runner only)
+        run: |
+          set -eu
+          original=$(sysctl -n vm.mmap_min_addr)
+          trap 'sudo sysctl -w vm.mmap_min_addr="$original"' EXIT
+          sudo sysctl -w vm.mmap_min_addr=16384
+          make rest-test chat-test
+          python3 tests/webui_js_test.py
       - name: Real BIOS boot via QEMU TCG
         run: |
           set -o pipefail
-          python3 tools/vm_test.py | tee build/qemu-boot.log
+          python3 tests/vm_test.py | tee build/qemu-boot.log
+      - name: Native streaming chat in actual QEMU guest
+        run: python3 tests/chat_test.py --vm
+      - name: Native disk and Ethernet guest acceptance
+        run: python3 tests/platform_vm_test.py
+      - name: Native TCP HTTP over RTL8139 without serial bridge
+        run: python3 tests/tcp_vm_test.py
+      - name: Experimental QEMU NVMe model disk
+        run: AICORE_TEST_NVME=1 python3 tests/tcp_vm_test.py
+      - name: BIOS guest with 4 GiB and high RAM probe
+        run: AICORE_TEST_RAM=4G python3 tests/tcp_vm_test.py
+      - name: Native GGUF token inference from persistent disk
+        run: python3 tests/gguf_vm_test.py --arch x86_64
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -25,3 +47,4 @@ jobs:
           path: |
             build/qemu-boot.log
             build/aicore.img
+            build/uefi/BOOTX64.EFI

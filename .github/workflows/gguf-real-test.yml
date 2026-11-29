@@ -1,7 +1,7 @@
 name: Real GGUF native acceptance
 on:
   push:
-    branches: [v0.12-real-gguf-acceptance]
+    branches: [v0.12-real-gguf-acceptance, v0.13-ata-bulk]
   workflow_dispatch:
     inputs:
       size:

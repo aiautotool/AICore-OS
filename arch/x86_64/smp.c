@@ -1,6 +1,7 @@
 #include "smp.h"
 #include "cpu.h"
 #include "pool.h"
+#include "uefi_boot.h"
 extern unsigned char ap_start[],ap_end[];
 unsigned ap_index=1;
 static Dot32 expected;
@@ -14,7 +15,7 @@ static int idle(void){for(unsigned i=0;i<10000000;i++){if(!(lapic[0x300/4]&(1<<1
 static int ipi(unsigned x){if(!idle())return 0;lapic[0x300/4]=x;return idle();}
 void ap_main(unsigned i){if(cpu_dot(1)==expected)pool_worker(i);for(;;)__asm__ volatile("cli; hlt");}
 /* QEMU pc fw_cfg only; unsupported environments safely remain single core. */
-unsigned smp_start(Dot32 dot){unsigned short cs;__asm__("mov %%cs,%0":"=r"(cs));if(cs&3)return 1; /* hosted harness */
+unsigned smp_start(Dot32 dot){unsigned short cs;__asm__("mov %%cs,%0":"=r"(cs));if(cs&3||uefi_boot)return 1; /* hosted harness */
     out16(0x510,0);if(in8(0x511)!='Q'||in8(0x511)!='E'||in8(0x511)!='M'||in8(0x511)!='U')return 1;
     out16(0x510,5);unsigned n=in8(0x511);n|=(unsigned)in8(0x511)<<8;if(n<2||n>AI_MAX_CORES)return 1;
     unsigned a,b,c,d;cpuid(1,0,&a,&b,&c,&d);if(!(d&(1u<<9)))return 1;uint64_t base=rdmsr(0x1b);if((base&0xfffff000ull)!=0xfee00000ull||!(base&(1u<<11))||(base&(1u<<10)))return 1;

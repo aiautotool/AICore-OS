@@ -9,6 +9,7 @@
 #include "gguf_tokenizer.h"
 #include "pmm.h"
 #include "physical.h"
+#include "uefi_boot.h"
 #include "vmm.h"
 #include "interrupt.h"
 #include "discovery.h"
@@ -16,6 +17,7 @@
 #include "storage.h"
 #include "rtl8139.h"
 #include "tcp.h"
+#include "config.h"
 static Tok tokenizer;
 static Dot32 active_dot;
 static QWModel qw_test_model;
@@ -40,10 +42,11 @@ static char get(void){while(!arm_uart_ready()){nic_poll();tcp_service();arm_yiel
 static inline void outb(unsigned short p,unsigned char v){__asm__ volatile("outb %0,%1"::"a"(v),"Nd"(p));}
 static inline unsigned char inb(unsigned short p){unsigned char v;__asm__ volatile("inb %1,%0":"=a"(v):"Nd"(p));return v;}
 static void serial_init(void){outb(COM+1,0);outb(COM+3,0x80);outb(COM,1);outb(COM+1,0);outb(COM+3,3);outb(COM+2,0xc7);outb(COM+4,0x0b);}
-static void raw(char c){while(!(inb(COM+5)&0x20))__asm__ volatile("pause");outb(COM,(unsigned char)c);}
-static void put(char c){if(c=='\n')raw('\r');raw(c);}
+static void raw(char c){for(unsigned i=0;i<100000;i++){if(inb(COM+5)&0x20){outb(COM,(unsigned char)c);return;}__asm__ volatile("pause");}}
+extern void gop_put(char);
+static void put(char c){if(c=='\n')raw('\r');raw(c);gop_put(c);}
 static void print(const char *s){while(*s)put(*s++);}
-static char get(void){while(!(inb(COM+5)&1)){nic_poll();tcp_service();rest_poll();__asm__ volatile("pause");}return (char)inb(COM);}
+static char get(void){while(inb(COM+5)==0xff||!(inb(COM+5)&1)){nic_poll();tcp_service();if(!uefi_boot)rest_poll();__asm__ volatile("pause");}return (char)inb(COM);}
 #endif
 /* Emergency output uses the architecture console. Unexpected exceptions halt. */
 static void hex64(uint64_t v){const char*h="0123456789abcdef";for(int i=60;i>=0;i-=4)put(h[(v>>i)&15]);}
@@ -89,16 +92,20 @@ const char *rest_model_arch(void){return !live_cap?"none":live_model.gg&&live_mo
 unsigned rest_model_vocab(void){return live_cap?live_model.c.vocab:0;}
 static int load_gguf(AicFs*f,FatFile*fat,unsigned fs,uint64_t bytes){
     uint64_t pages=bytes/PMM_PAGE+(bytes%PMM_PAGE!=0),gp=(sizeof(GgModel)+PMM_PAGE-1)/PMM_PAGE;
-    uint64_t addr=pmm_alloc(&memory,pages),meta=0,w=0,wp=0;if(!addr)return 0;
+    uint64_t external=0;
+#ifndef __aarch64__
+    if(fs==3&&uefi_boot)external=uefi_boot->model;
+#endif
+    uint64_t addr=external?external:pmm_alloc(&memory,pages),meta=0,w=0,wp=0;if(!addr)return 0;
     meta=pmm_alloc(&memory,gp);if(!meta)goto fail;
-    if(!(fs==1?vfs_read(f,0,(void*)(uintptr_t)addr,(size_t)bytes):fat_read(fat,0,(void*)(uintptr_t)addr,(size_t)bytes)))goto fail;
+    if(!external&&!(fs==1?vfs_read(f,0,(void*)(uintptr_t)addr,(size_t)bytes):fat_read(fat,0,(void*)(uintptr_t)addr,(size_t)bytes)))goto fail;
     GgModel*g=(GgModel*)(uintptr_t)meta;if(!gguf_open(g,(void*)(uintptr_t)addr,(size_t)bytes))goto fail;
     qw_from_gguf(&live_model,g);unsigned cap=g->context<1024?g->context:1024;
     size_t need=qw_workspace(&live_model,cap),logit=(size_t)g->vocab*sizeof(float);if(!need||need>SIZE_MAX-3||((need+3)&~(size_t)3)>SIZE_MAX-logit)goto fail;
     size_t total=((need+3)&~(size_t)3)+logit;wp=total/PMM_PAGE+(total%PMM_PAGE!=0);w=pmm_alloc(&memory,wp);if(!w)goto fail;
     live_work=(void*)(uintptr_t)w;live_pages=wp;live_work_size=need;live_logits=(float*)(uintptr_t)(w+((need+3)&~(size_t)3));live_cap=cap;gguf_addr=addr;gguf_pages=pages;gguf_meta=meta;gguf_meta_pages=gp;tokenizer.h=0;disk_model=1;if(gguf_tok_open(&tokenizer,&memory,(void*)(uintptr_t)addr,(size_t)bytes,g->vocab)){if(g->arch!=1||tokenizer.kind!=1)tokenizer.chat_kind=0;print(tokenizer.chat_kind?"GGUF Qwen3 native tokenizer ready\n":"GGUF raw tokenizer ready; chat template unsupported\n");}else print("GGUF model ready (token IDs only)\n");return 1;
 fail:
-    live_model.gg=0;live_cap=0;if(w)pmm_free(&memory,w,wp);if(meta)pmm_free(&memory,meta,gp);pmm_free(&memory,addr,pages);print("GGUF rejected or insufficient memory\n");return 0;
+    live_model.gg=0;live_cap=0;if(w)pmm_free(&memory,w,wp);if(meta)pmm_free(&memory,meta,gp);if(!external)pmm_free(&memory,addr,pages);print("GGUF rejected or insufficient memory\n");return 0;
 }
 static BlockCache disk_cache;
 static unsigned disk_driver,disk_fs;
@@ -109,7 +116,11 @@ unsigned storage_filesystem(void){return disk_fs;}
 uint64_t storage_bytes(void){return disk_bytes;}
 uint64_t storage_cache_hits(void){return disk_cache.hits;}
 uint64_t storage_cache_misses(void){return disk_cache.misses;}
-static int disk_load(void){if(!memory_ok||live_cap)return 0;uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16||*(const uint64_t*)MODEL_BASE==0x314d415257514341ull)return 0;BlockDevice d;AicFs f;FatFile fat;uint64_t h[2],base=0,sectors=0,bytes=0;if(virtio_blk_open(&d))disk_driver=2;else if(nvme_open(&d,&memory))disk_driver=3;else if(ata_open(&d))disk_driver=1;else return 0;disk_bytes=d.sectors<=UINT64_MAX/512?d.sectors*512:0;d=block_cache(&disk_cache,d);
+static int disk_load(void){if(!memory_ok||live_cap)return 0;
+#ifndef __aarch64__
+if(uefi_boot){if(!uefi_boot->model||!uefi_boot->model_bytes)return 0;disk_driver=4;disk_fs=3;gguf_disk_kind=3;gguf_disk_bytes=uefi_boot->model_bytes;return load_gguf(&gguf_fs,&gguf_fat,3,gguf_disk_bytes);}
+#endif
+uintptr_t end=ram_end(MODEL_BASE);if(end<MODEL_BASE+16||*(const uint64_t*)MODEL_BASE==0x314d415257514341ull)return 0;BlockDevice d;AicFs f;FatFile fat;uint64_t h[2],base=0,sectors=0,bytes=0;if(virtio_blk_open(&d))disk_driver=2;else if(nvme_open(&d,&memory))disk_driver=3;else if(ata_open(&d))disk_driver=1;else return 0;disk_bytes=d.sectors<=UINT64_MAX/512?d.sectors*512:0;d=block_cache(&disk_cache,d);
     if(vfs_mount(&f,d)){disk_fs=1;bytes=f.bytes;if(!vfs_read(&f,0,h,sizeof h))return 0;}else if(gpt_partition(d,&base,&sectors)&&fat_model(&fat,d,base,sectors)){disk_fs=2;bytes=fat.bytes;if(!fat_read(&fat,0,h,sizeof h))return 0;}else return 0;
     if((uint32_t)h[0]==0x46554747u){gguf_disk_kind=disk_fs;gguf_disk_bytes=bytes;if(disk_fs==1)gguf_fs=f;else gguf_fat=fat;return load_gguf(&gguf_fs,&gguf_fat,disk_fs,bytes);}
     if(bytes>end-MODEL_BASE||bytes<48||h[0]!=0x314d415257514341ull||h[1]<32||h[1]>bytes-16)return 0;
@@ -125,7 +136,7 @@ int rest_selftest_ok(void){return boot_ok;}
  * after qw_step returns. Only GGUF allocations are owned/reclaimable here. */
 int rest_model_unload(void){if(!boot_ok||!memory_ok||!live_cap||!gguf_pages||!live_model.gg)return 0;
  live_cap=0;disk_model=0;int ok=1;if(tokenizer.h){ok&=pmm_free(&memory,(uintptr_t)tokenizer.h,(tokenizer.size+PMM_PAGE-1)/PMM_PAGE);}tokenizer=(Tok){0};
- ok&=pmm_free(&memory,(uintptr_t)live_work,live_pages);ok&=pmm_free(&memory,gguf_meta,gguf_meta_pages);ok&=pmm_free(&memory,gguf_addr,gguf_pages);
+ ok&=pmm_free(&memory,(uintptr_t)live_work,live_pages);ok&=pmm_free(&memory,gguf_meta,gguf_meta_pages);if(gguf_disk_kind!=3)ok&=pmm_free(&memory,gguf_addr,gguf_pages);
  live_pages=gguf_pages=gguf_meta_pages=0;live_work=0;live_logits=0;live_model=(QWModel){0};live_state=(QWState){0};if(!ok)memory_ok=0;return ok;}
 int rest_model_reload(void){return boot_ok&&memory_ok&&!live_cap&&gguf_disk_kind&&load_gguf(&gguf_fs,&gguf_fat,gguf_disk_kind,gguf_disk_bytes);}
 const char *rest_k_backend(void){return gguf_k_backend(active_dot);}
@@ -148,7 +159,20 @@ return active_dot==dot_vnni?"AVX-VNNI":active_dot==dot_avx2?"AVX2":"scalar";
 #define ARCH_REST "COM2 HTTP ready (host TCP serial transport)."
 #define ARCH_HALT "cli; hlt"
 #endif
-void kmain(void){serial_init();rest_init();int irq=interrupt_init();memory_ok=memory_init();hardware_discover();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();boot_ok=a&&bq&&q&&sm&&memory_ok&&irq!=0;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print(irq>0?"Interrupt selftest: PASS\n":irq<0?"Interrupt selftest: SKIP (host harness)\n":"Interrupt selftest: FAIL\n");if(memory_ok&&!live_cap&&disk_load())print(disk_fs==1?"Model loaded from AICFS disk\n":"Model loaded from GPT/FAT32 disk\n");if(memory_ok&&!physical_probe(&memory)){memory_ok=0;boot_ok=0;print("High RAM selftest: FAIL\n");}else if(physical_high_test())print("High RAM selftest: PASS\n");extern int rest_allocate_buffers(Pmm*);if(!memory_ok||!rest_allocate_buffers(&memory)){print("Insufficient memory for HTTP buffers. Halting.\n");for(;;)__asm__ volatile(ARCH_HALT);}nic_init(&memory);if(nic_ready())print("Native TCP HTTP ready on guest port 8080\n");print("REST: " ARCH_REST "\nType help.\n");
+void kmain(void){serial_init();rest_init();int irq=interrupt_init();memory_ok=memory_init();hardware_discover();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();boot_ok=a&&bq&&q&&sm&&memory_ok&&irq!=0;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print(irq>0?"Interrupt selftest: PASS\n":irq<0?"Interrupt selftest: SKIP (host harness)\n":"Interrupt selftest: FAIL\n");if(memory_ok&&!live_cap&&disk_load())print(gguf_disk_kind==3?"Model loaded from UEFI USB handoff\n":disk_fs==1?"Model loaded from AICFS disk\n":"Model loaded from GPT/FAT32 disk\n");if(memory_ok&&!physical_probe(&memory)){memory_ok=0;boot_ok=0;print("High RAM selftest: FAIL\n");}else if(physical_high_test())print("High RAM selftest: PASS\n");extern int rest_allocate_buffers(Pmm*);if(!memory_ok||!rest_allocate_buffers(&memory)){print("Insufficient memory for HTTP buffers. Halting.\n");for(;;)__asm__ volatile(ARCH_HALT);}
+#ifndef __aarch64__
+if(!uefi_boot||(boot_ok&&uefi_boot->network)){nic_init(&memory);}
+#else
+nic_init(&memory);
+#endif
+#ifndef __aarch64__
+if(uefi_boot){print(boot_ok?"UEFI kernel handoff and selftests: PASS\n":"UEFI kernel selftests: FAIL\n");if(!nic_ready())print("LAN disabled or no supported NIC; COM1 diagnostic only.\n");}
+#endif
+if(nic_ready()){print("Native TCP HTTP ready on guest port 8080\nIP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
+#ifndef __aarch64__
+if(!uefi_boot)
+#endif
+print("REST: " ARCH_REST "\nType help.\n");
 #ifdef __aarch64__
 if(!boot_ok){live_cap=0;tokenizer.h=0;}
 if(arm_api_mode()){for(;;){nic_poll();tcp_service();if(!arm_network_mode())rest_poll();arm_yield();}}

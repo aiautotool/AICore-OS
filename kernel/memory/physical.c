@@ -1,4 +1,5 @@
 #include "physical.h"
+#include "uefi_boot.h"
 #include "discovery.h"
 #ifdef __aarch64__
 #include "arm64/platform.h"
@@ -24,7 +25,9 @@ int fdt_ram(const void*v,size_t n,uint64_t*base,uint64_t*size){FdtInfo info;if(!
  *base=b;*size=z;return 1;}
 static uint64_t contiguous(Pmm*p,uint64_t base){for(unsigned i=0;i<p->n;i++)if(p->r[i].base<=base&&p->r[i].end>base&&!p->r[i].used)return p->r[i].end;return 0;}
 #ifndef __aarch64__
+const UefiBoot *uefi_boot;
 typedef struct __attribute__((packed)){uint64_t base,len;uint32_t type,attr;} E820;
+static int uefi_memory(Pmm*p){const UefiBoot*h=uefi_boot;PmmRegion r[PMM_MAX_RANGES];unsigned n=0; if(h->magic!=UEFI_MAGIC||h->desc_bytes<40||!h->map_bytes||h->map_bytes>64*4096||h->map_bytes%h->desc_bytes)return 0;for(uint64_t i=0;i<h->map_bytes;i+=h->desc_bytes){const unsigned char*d=(void*)(h->map+i);uint32_t type=*(const uint32_t*)d;uint64_t a=*(const uint64_t*)(d+8),z=*(const uint64_t*)(d+24);if(type!=7||a>=RAM_LIMIT||!z||z>(RAM_LIMIT-a)/4096)continue;if(n==PMM_MAX_RANGES)return 0;r[n++]=(PmmRegion){a,z*4096,1};}if(!pmm_init(p,r,n,UEFI_KERNEL_END,RAM_LIMIT))return 0;source=4;for(unsigned i=0;i<p->n;i++)if(p->r[i].end>mapped_end)mapped_end=p->r[i].end;uint64_t meta=pmm_alloc(p,(MAX_EXTENTS*sizeof(PmmRange)+4095)/4096);if(!meta||!pmm_expand(p,(void*)meta,MAX_EXTENTS))return 0;capacity=p->capacity;return pmm_selftest(p);}
 /* 0x500000..0x580000 is below model, outside AP stack region. Only touch
    after E820 verifies it is RAM. Initial PDPT and first 1 GiB stay intact. */
 static int x86_map(Pmm*p){volatile uint64_t*pdpt=(void*)0x2000;uint64_t next=0x500000;for(unsigned i=0;i<p->n;i++){uint64_t b=p->r[i].base&~(HUGE-1),e=p->r[i].end;for(;b<e;b+=HUGE){if(b<RAM_GIB)continue;unsigned j=b>>30,k=(b>>21)&511;if(!pdpt[j]){if(next>=0x580000)return 0;volatile uint64_t*t=(void*)(uintptr_t)next;for(unsigned z=0;z<512;z++)t[z]=0;pdpt[j]=next|3;next+=4096;}volatile uint64_t*t=(void*)(uintptr_t)(pdpt[j]&0x000ffffffffff000ULL);if(!t[k])t[k]=b|0x83;}}uintptr_t cr3;__asm__ volatile("mov %%cr3,%0; mov %0,%%cr3":"=&r"(cr3)::"memory");return 1;}
@@ -41,6 +44,7 @@ int physical_init(Pmm*p,uint64_t model_base){uint64_t metadata;int hosted=0;
  __asm__ volatile("dsb ishst; tlbi vmalle1is; dsb ish; isb":::"memory");
  PmmRegion r={b,z,1};if(!pmm_init(p,&r,1,b,b+z))return 0;metadata=0x41100000;
 #else
+ if(uefi_boot)return uefi_memory(p);
  unsigned short cs;__asm__("mov %%cs,%0":"=r"(cs));hosted=!!(cs&3);unsigned n=*(volatile uint16_t*)0x4ff0;const volatile E820*m=(const volatile E820*)0x5000;PmmRegion r[64];if(!n||n>64)return 0;for(unsigned i=0;i<n;i++)r[i]=(PmmRegion){m[i].base,m[i].len,m[i].type==1&&(m[i].attr&1)};
  uint64_t limit=RAM_LIMIT;if(!hosted){unsigned a,b,c,d;__asm__("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000000),"c"(0));if(a>=0x80000008){__asm__("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x80000008),"c"(0));unsigned bits=a&255;if(bits<32)return 0;if(bits<37)limit=1ULL<<bits;}else limit=HIGH_RAM;}
  if(!pmm_init(p,r,n,0x100000,hosted?RAM_GIB:limit))return 0;

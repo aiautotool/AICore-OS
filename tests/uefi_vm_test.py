@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Real OVMF removable USB path; no BIOS/host RAM injection, synthetic GGUF only."""
+import http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];os.chdir(ROOT);sys.path.insert(0,str(ROOT/'tools'))
+from uefi_usb import build
+from auto_vm_bench import request
+qemu=shutil.which('qemu-system-x86_64');assert qemu,'QEMU required'
+code=next((p for p in (Path('/usr/share/OVMF/OVMF_CODE_4M.fd'),Path('/usr/share/OVMF/OVMF_CODE.fd')) if p.is_file()),None);assert code,'OVMF required'
+vars=code.with_name(code.name.replace('CODE','VARS'));assert vars.is_file()
+with tempfile.TemporaryDirectory() as td:
+ d=Path(td);img=d/'usb.img';v=d/'vars.fd';shutil.copyfile(vars,v)
+ build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,'build/qwen3-chat-fixture.gguf',True)
+ with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+ log=Path('build/uefi-boot.log')
+ cmd=[qemu,'-machine','q35','-accel','tcg','-cpu','max','-m','256M','-smp','1','-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
+ with log.open('wb') as f:
+  proc=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+  try:
+   deadline=time.monotonic()+120
+   while 'Native TCP HTTP ready' not in log.read_text(errors='replace'):
+    if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('UEFI USB boot timeout')
+    time.sleep(.2)
+   h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==1,h
+   m,_,_=request(port,'/system/memory');assert m['memory_source']=='uefi' and m['pmm_ready'] and m['vmm_ready'],m
+   st,_,_=request(port,'/system/storage');assert st['driver']=='uefi-handoff' and st['model_from_disk'],st
+   msg={'model':'aicore-gguf','messages':[{'role':'user','content':'AI là gì? 😀'}],'max_tokens':4}
+   chat,_,_=request(port,'/v1/chat/completions',msg);assert chat['choices'][0]['message']['content']=='AAAA',chat
+   c=http.client.HTTPConnection('127.0.0.1',port,timeout=30)
+   try:
+    c.request('POST','/v1/chat/completions',json.dumps(dict(msg,stream=True)),{'Content-Type':'application/json'});r=c.getresponse();assert r.status==200 and r.chunked;data=r.read();assert b'data: [DONE]' in data,data
+   finally:c.close()
+   print('PASS actual OVMF USB boot, UEFI PMM/VMM, GGUF text chat and SSE')
+  finally:
+   proc.terminate()
+   try:proc.wait(timeout=5)
+   except subprocess.TimeoutExpired:proc.kill();proc.wait()
+   print(log.read_text(errors='replace'))

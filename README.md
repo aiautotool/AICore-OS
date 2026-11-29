@@ -90,3 +90,7 @@ See [RUN-GGUF.md](RUN-GGUF.md) for native GGUF v3 token-ID inference, supported 
 ### Universal Model Engine iteration 2
 
 See [RUN-UNIVERSAL.md](RUN-UNIVERSAL.md).
+
+### UEFI USB preview (x86-64)
+
+Build `make uefi`, then create a new GPT/FAT32 image with `tools/uefi_usb.py`. See [RUN-BARE-METAL.md](RUN-BARE-METAL.md). This experimental firmware handoff and optional GGUF preload are not yet physical hardware qualification. Network is disabled by default; only enable the existing RTL8139 API on an isolated test LAN.

@@ -8,19 +8,24 @@ from auto_vm_bench import request
 qemu=shutil.which('qemu-system-x86_64');assert qemu,'QEMU required'
 code=next((p for p in (Path('/usr/share/OVMF/OVMF_CODE_4M.fd'),Path('/usr/share/OVMF/OVMF_CODE.fd')) if p.is_file()),None);assert code,'OVMF required'
 vars=code.with_name(code.name.replace('CODE','VARS'));assert vars.is_file()
+empty='--empty' in sys.argv
 with tempfile.TemporaryDirectory() as td:
  d=Path(td);img=d/'usb.img';v=d/'vars.fd';shutil.copyfile(vars,v)
- build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,'build/qwen3-chat-fixture.gguf',True)
+ build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,None if empty else 'build/qwen3-chat-fixture.gguf',not empty)
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
- log=Path('build/uefi-boot.log')
+ log=Path('build/uefi-empty.log' if empty else 'build/uefi-boot.log')
  cmd=[qemu,'-machine','q35','-accel','tcg','-cpu','max','-m','256M','-smp','1','-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
  with log.open('wb') as f:
   proc=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
   try:
    deadline=time.monotonic()+120
-   while 'Native TCP HTTP ready' not in log.read_text(errors='replace'):
+   while ('UEFI kernel handoff and selftests: PASS' if empty else 'Native TCP HTTP ready') not in log.read_text(errors='replace'):
     if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('UEFI USB boot timeout')
     time.sleep(.2)
+   if empty:
+    assert 'No model: continuing to kernel' in log.read_text(errors='replace')
+    print('PASS model-free offline UEFI USB boot')
+    sys.exit(0)
    h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==1,h
    m,_,_=request(port,'/system/memory');assert m['memory_source']=='uefi' and m['pmm_ready'] and m['vmm_ready'],m
    st,_,_=request(port,'/system/storage');assert st['driver']=='uefi-handoff' and st['model_from_disk'],st

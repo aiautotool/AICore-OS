@@ -19,3 +19,7 @@ OVMF run 46245445762 starts EFI application but returns Not Found before handoff
 - f66f6ee: image test expected obsolete 8 MiB ELF entry; linker now uses 32 MiB. Corrected assertion, not proof of OVMF handoff.
 - 92400a2: empty-model VM acceptance removes RTL8139 and user networking and disables default NIC. Actual OVMF run pending.
 - Next: verify CI, inspect loader stage diagnostics and fix actual handoff failure; physical USB acceptance remains open. No promotion.
+
+
+### 2026-11-30 — Codespaces offline USB acceptance
+User executed `make all uefi` and `python3 tests/uefi_vm_test.py --empty` in Codespaces on v1.0 and supplied terminal output: PASS model-free offline UEFI USB boot; OVMF USB device boot; ELF loaded; No model: continuing to kernel; PMM/VMM/interrupt/Q8/AI worker selftests PASS; UEFI kernel handoff and selftests: PASS; LAN disabled; QEMU terminated by test harness. Exact tested commit SHA not supplied. This is user-observed QEMU TCG evidence, not independent CI or physical hardware acceptance. Next: record tested SHA, test model-bearing UEFI path, native xHCI/HID/storage and physical USB validation. No promotion to main/dev-latest.

@@ -13,9 +13,11 @@ static const unsigned char font[36][7]={
 static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, model_ready, network_ready;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background;static unsigned char dns_result[4];
-static char chat_prompt[256],chat_last[256],chat_answer[512];static unsigned chat_len,chat_input_tokens,chat_output_tokens,chat_has_usage;
+static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
+int gop_chat_cancelled(void){return chat_cancel;}
+static int chat_cancelled_by_user(void){return chat_cancel;}static unsigned chat_len,chat_input_tokens,chat_output_tokens,chat_has_usage;
 extern int rest_chat_ready(void),rest_model_reload(void),rest_model_unload(void);
-extern const char *rest_model_format(void),*rest_model_arch(void);
+extern const char *rest_model_format(void),*rest_model_arch(void),*rest_model_name(void);
 extern uint64_t storage_bytes(void),rest_model_source_bytes(void);
 extern int rest_model_source_available(void);
 static int mouse_x=-1,mouse_y,mouse_saved;static unsigned mouse_buttons;
@@ -125,14 +127,14 @@ static void chat_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  panel(h,left+9,203,sidebar-18,42,0x6c5dd4,0x243568);title(h,left+20,214,"Current session");
  title(h,left+12,270,"Single prompt");title(h,left+12,295,"No saved history");
  panel(h,left+9,ht-100,sidebar-18,36,0x6559ba,0x1b2951);title(h,left+20,ht-94,"New chat");
- panel(h,mainx,145,mainw,ht-190,0x315d9a,0x09152c);title(h,mainx+15,159,rest_qwen_context()?rest_model_arch():"No model loaded");
+ panel(h,mainx,145,mainw,ht-190,0x315d9a,0x09152c);title(h,mainx+15,159,rest_qwen_context()?rest_model_name():"No model loaded");
  if(rest_qwen_context()){p=ui_add(buf,"Context: ");ui_num(p,rest_qwen_context());title(h,mainx+mainw-145,159,buf);}rect(h,mainx+1,188,mainw-2,1,0x29476f);
  if(chat_last[0]){panel(h,mainx+14,205,mainw-28,65,0x315a9b,0x15356b);title(h,mainx+26,211,"You");wrapped(h,mainx+26,235,mainw-52,270,chat_last);}
  if(chat_answer[0]){title(h,mainx+22,288,"AICore");wrapped(h,mainx+22,316,mainw-44,ht-160,chat_answer);}
  if(!chat_last[0]){title(h,mainx+22,220,rest_chat_ready()?"Type a message below":"No compatible model loaded");title(h,mainx+22,247,rest_chat_ready()?"Enter to send":"Add a GGUF model to the USB image");}
  panel(h,mainx+12,ht-105,mainw-84,42,0x7569c2,0x182342);title(h,mainx+23,ht-94,chat_len?chat_prompt:"Type a message...");
- panel(h,mainx+mainw-65,ht-105,53,42,0x2299e9,0x174a8c);title(h,mainx+mainw-56,ht-94,"Send");
- panel(h,statx,145,stats,154,0x315d9a,0x09152c);title(h,statx+12,160,"Assistant status");title(h,statx+12,194,rest_chat_ready()?"Ready":"Unavailable");title(h,statx+12,220,rest_qwen_context()?rest_model_format():"No model");
+ panel(h,mainx+mainw-65,ht-105,53,42,0x2299e9,0x174a8c);title(h,mainx+mainw-56,ht-94,chat_busy?"Stop":"Send");
+ panel(h,statx,145,stats,154,0x315d9a,0x09152c);title(h,statx+12,160,"Assistant status");title(h,statx+12,194,chat_busy?"Generating (Esc to stop)":rest_chat_ready()?"Ready":"Unavailable");title(h,statx+12,220,rest_qwen_context()?rest_model_format():"No model");
  panel(h,statx,313,stats,142,0x594aa0,0x101936);title(h,statx+12,327,"Last request");if(chat_has_usage){p=ui_add(buf,"Input tokens: ");ui_num(p,chat_input_tokens);title(h,statx+12,360,buf);p=ui_add(buf,"Output tokens: ");ui_num(p,chat_output_tokens);title(h,statx+12,387,buf);}else title(h,statx+12,363,"No completed request");
  panel(h,statx,469,stats,118,0x315d9a,0x09152c);title(h,statx+12,485,"Generation speed");title(h,statx+12,518,"Unavailable");
 }
@@ -143,7 +145,7 @@ static void model_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  panel(h,left,145,mainw,47,0x304d87,0x0b1933);
  for(unsigned i=0;i<4;i++){unsigned x=left+5+i*(mainw-10)/4,width=(mainw-10)/4;if(i==model_tab)panel(h,x,149,width-4,38,0x8060ec,0x243d78);title(h,x+12,157,tabs[i]);}
  panel(h,left,208,mainw,ht-253,0x345e9c,0x0a1832);title(h,left+16,224,"Model library");rect(h,left+1,253,mainw-2,1,0x29476f);
- if(source||active){panel(h,left+14,270,mainw-28,175,0x5b63cf,0x142346);icon(h,2,left+29,287,0x89a7ff);title(h,left+72,285,active?"Active model":"GGUF source detected");
+ if(source||active){panel(h,left+14,270,mainw-28,175,0x5b63cf,0x142346);icon(h,2,left+29,287,0x89a7ff);title(h,left+72,285,active?rest_model_name():"GGUF source detected");
   if(active){p=ui_add(buf,"Architecture: ");ui_add(p,rest_model_arch());title(h,left+72,315,buf);p=ui_add(buf,"Format: ");ui_add(p,rest_model_format());title(h,left+72,341,buf);p=ui_add(buf,"Context: ");ui_num(p,rest_qwen_context());title(h,left+72,367,buf);}else title(h,left+72,320,"Ready to attempt reload");
   if(source){p=ui_add(buf,"Source bytes: ");ui_num(p,rest_model_source_bytes());title(h,left+72,393,buf);}
   panel(h,left+mainw-150,390,120,38,active?0x9362e0:0x16c8ad,active?0x472d72:0x0b5b56);title(h,left+mainw-138,397,active?"Unload (U)":"Load (L)");
@@ -153,7 +155,7 @@ static void model_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  panel(h,rx,145,rightw,ht-190,0x5a4b9e,0x101936);title(h,rx+14,162,"Model details");rect(h,rx+1,192,rightw-2,1,0x354a72);
  if(active){p=ui_add(buf,"Architecture: ");ui_add(p,rest_model_arch());title(h,rx+14,213,buf);p=ui_add(buf,"Format: ");ui_add(p,rest_model_format());title(h,rx+14,245,buf);p=ui_add(buf,"Context: ");ui_num(p,rest_qwen_context());title(h,rx+14,277,buf);title(h,rx+14,309,rest_chat_ready()?"Chat: ready":"Chat: unavailable");}
  else title(h,rx+14,214,"No model active");
- title(h,rx+14,350,"Name: unavailable");title(h,rx+14,380,"Quantization: unavailable");title(h,rx+14,410,"Speed: unavailable");
+ title(h,rx+14,350,active?rest_model_name():"Name: unavailable");title(h,rx+14,380,"Quantization: unavailable");title(h,rx+14,410,"Speed: unavailable");
  if(source){p=ui_add(buf,"Source bytes: ");ui_num(p,rest_model_source_bytes());title(h,rx+14,451,buf);}
  title(h,rx+14,ht-105,"L: load    U: unload");
 }
@@ -280,11 +282,16 @@ static void chat_emit(const char *chunk){
  if(!chunk){used=0;chat_answer[0]=0;return;}
  while(*chunk && used+1<sizeof chat_answer)chat_answer[used++]=*chunk++;
  chat_answer[used]=0;
- desktop_draw();
+ if(screen==1)desktop_draw();
 }
 /* Return nonzero when the desktop consumed a key. T opens the real shell. */
 int gop_key(char c){
  if(!desktop)return 0;
+ if(chat_busy){
+  if(c==27){chat_cancel=1;return 1;}
+  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,6};unsigned i=0;while(i<6&&pages[i]!=(unsigned)screen)i++;if(i==6)i=0;screen=pages[(i+(c==1?5:1))%6];desktop_draw();}
+  return 1;
+ }
  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,6};unsigned i=0;while(i<6&&pages[i]!=(unsigned)screen)i++;if(i==6)i=0;screen=pages[(i+(c==1?5:1))%6];desktop_draw();return 1;}
  if(c==9){if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
  if(c==27){screen=0;desktop_draw();return 1;}
@@ -293,9 +300,10 @@ int gop_key(char c){
   if(c=='\n'||c=='\r'){
    if(chat_len){chat_has_usage=0;unsigned i=0;while(i<chat_len){chat_last[i]=chat_prompt[i];i++;}chat_last[i]=0;chat_len=0;chat_prompt[0]=0;
     if(!rest_chat_ready()){const char*m="No compatible chat model loaded.";i=0;while((chat_answer[i]=m[i]))i++;}
-    else {unsigned in,out;int stop;const char*m="Generating...";i=0;while((chat_answer[i]=m[i]))i++;desktop_draw();
-     if(rest_chat_stream(chat_last,64,chat_emit,&in,&out,&stop)){chat_input_tokens=in;chat_output_tokens=out;chat_has_usage=1;}
-     else {m="Unable to generate a response.";i=0;while((chat_answer[i]=m[i]))i++;}}
+    else {unsigned in,out;int stop;chat_busy=1;chat_cancel=0;const char*m="Generating...";i=0;while((chat_answer[i]=m[i]))i++;desktop_draw();
+     if(rest_chat_interactive(chat_last,64,chat_emit,&in,&out,&stop)){chat_input_tokens=in;chat_output_tokens=out;chat_has_usage=1;}
+     else if(!chat_cancelled_by_user()||!chat_answer[0]){m=chat_cancelled_by_user()?"Stopped.":"Unable to generate a response.";i=0;while((chat_answer[i]=m[i]))i++;}
+     chat_busy=0;}
    }desktop_draw();return 1;
   }
   if((unsigned char)c>=32&&(unsigned char)c<127&&chat_len+1<sizeof chat_prompt){chat_prompt[chat_len++]=c;chat_prompt[chat_len]=0;desktop_draw();}return 1;
@@ -318,6 +326,14 @@ void gop_mouse(int dx,int dy,unsigned buttons){
  const UefiBoot*h=uefi_boot;if((!desktop&&!terminal_mode)||!valid(h))return;
  if(mouse_x<0){mouse_x=(int)h->width/2;mouse_y=(int)h->height/2;}
  cursor_restore(h);mouse_x+=dx;mouse_y-=dy;if(mouse_x<0)mouse_x=0;if(mouse_y<0)mouse_y=0;if(mouse_x>=(int)h->width)mouse_x=(int)h->width-1;if(mouse_y>=(int)h->height)mouse_y=(int)h->height-1;
+ if(chat_busy){
+  if((buttons&1)&&!(mouse_buttons&1)){
+   unsigned side=h->width>=800?225:135;
+   if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+7*42){int target=(mouse_y-73)/42;if(target!=5){screen=target;desktop_draw();}}
+   else if(screen==1&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24,mainx=left+170,mainw=area-160-190-20;if(mouse_x>=(int)(mainx+mainw-65)&&mouse_x<(int)(mainx+mainw-12)&&mouse_y>=(int)h->height-105&&mouse_y<(int)h->height-63)chat_cancel=1;}
+  }
+  mouse_buttons=buttons;cursor_draw(h);return;
+ }
  if((buttons&1)&&!(mouse_buttons&1)){
   unsigned side=h->width>=800?225:135;int selected=-1;
   if(terminal_mode){

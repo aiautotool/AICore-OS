@@ -59,7 +59,7 @@ def fixture(arch):
  dim=ff=256;heads=2;kv=1;hd=128;vocab=32;eps=1e-5;theta=10000.;weights={};descs=[];buf=bytearray();meta=[]
  def m(k,t,val):meta.append(string(k)+S.pack('<I',t)+(string(val) if t==8 else S.pack('<f' if t==6 else '<I',val)))
  tag='llama' if arch=='mistral' else arch
- m('general.architecture',8,tag);m('general.alignment',4,32)
+ m('general.architecture',8,tag);m('general.name',8,'Test '+arch);m('general.alignment',4,32)
  if arch=='mistral':m('llama.attention.sliding_window',4,2)
  for k,v in [('embedding_length',dim),('feed_forward_length',ff),('attention.head_count',heads),('attention.head_count_kv',kv),('block_count',1),('context_length',128),('rope.dimension_count',hd)]:m(tag+'.'+k,4,v)
  m(tag+'.attention.layer_norm_rms_epsilon',6,eps);m(tag+'.rope.freq_base',6,theta)
@@ -102,7 +102,7 @@ def fixture(arch):
 
 for arch in ('qwen3','llama','mistral','gemma'):
  raw,ref=fixture(arch);blob=C.create_string_buffer(raw);gm=C.create_string_buffer(65536);qm=C.create_string_buffer(16384);st=C.create_string_buffer(1024)
- assert lib.gguf_open(gm,blob,len(raw));lib.qw_from_gguf(qm,gm);size=lib.qw_workspace(qm,16);work=C.create_string_buffer(size);assert lib.qw_init(st,qm,16,work,size,C.cast(lib.dot_scalar,P));out=(C.c_float*32)();errors=[];seq=[3,7,12,5];reference=[]
+ assert lib.gguf_open(gm,blob,len(raw));lib.test_gguf_name.argtypes=[P];lib.test_gguf_name.restype=C.c_char_p;assert lib.test_gguf_name(gm)==('Test '+arch).encode();lib.qw_from_gguf(qm,gm);size=lib.qw_workspace(qm,16);work=C.create_string_buffer(size);assert lib.qw_init(st,qm,16,work,size,C.cast(lib.dot_scalar,P));out=(C.c_float*32)();errors=[];seq=[3,7,12,5];reference=[]
  for pos,tok in enumerate(seq):
   assert lib.qw_step(st,tok,out);expected=ref(tok,pos);err=np.max(np.abs(np.array(out)-expected));errors.append(err);assert err<.035,(arch,err);assert np.argmax(out)==np.argmax(expected),(arch,pos,np.argmax(out),np.argmax(expected));reference.append(np.array(out).copy())
  lib.host_dot.restype=P;assert lib.qw_init(st,qm,16,work,size,lib.host_dot())

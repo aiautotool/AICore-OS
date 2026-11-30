@@ -91,3 +91,13 @@ with open('ai/transformer/qw_fixture.h','w') as f:
     f.write('};\nstatic const float qw_expected[4][32]={\n')
     for r in expected:f.write('{'+','.join(f'{x:.9e}f' for x in r)+'},\n')
     f.write('};\n')
+
+# Cooperative cancellation must interrupt a token before committing its position,
+# and a fresh init must clear the callback so later requests work.
+lib.test_qwen_cancel.argtypes=[P,P]
+assert lib.qw_init(state,model,8,work,size,C.cast(lib.dot_scalar,P))
+calls=C.c_uint(0);lib.test_qwen_cancel(state,C.byref(calls))
+assert not lib.qw_step(state,3,out) and calls.value==1
+assert lib.qw_init(state,model,8,work,size,C.cast(lib.dot_scalar,P))
+assert lib.qw_step(state,3,out)
+print('PASS cooperative cancellation and subsequent request reinitialization')

@@ -146,6 +146,7 @@ static int disk_model;
 static uint64_t gguf_addr,gguf_pages,gguf_meta,gguf_meta_pages;
 static AicFs gguf_fs;static FatFile gguf_fat;static unsigned gguf_disk_kind;static uint64_t gguf_disk_bytes;
 const char *rest_model_format(void){return !live_cap?"none":live_model.gg?"gguf":"aqw";}
+const char *rest_model_name(void){return live_cap&&live_model.gg&&live_model.gg->name[0]?live_model.gg->name:live_cap?"Name unavailable":"No model";}
 const char *rest_model_arch(void){return !live_cap?"none":live_model.gg&&live_model.gg->arch==3?"gemma":live_model.gg&&live_model.gg->arch==2?"llama":"qwen3";}
 unsigned rest_model_vocab(void){return live_cap?live_model.c.vocab:0;}
 static int load_gguf(AicFs*f,FatFile*fat,unsigned fs,uint64_t bytes){
@@ -219,7 +220,7 @@ return active_dot==dot_vnni?"AVX-VNNI":active_dot==dot_avx2?"AVX2":"scalar";
 #define ARCH_REST "COM2 HTTP ready (host TCP serial transport)."
 #define ARCH_HALT "cli; hlt"
 #endif
-void kmain(void){serial_init();rest_init();int irq=interrupt_init();memory_ok=memory_init();hardware_discover();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();boot_ok=a&&bq&&q&&sm&&memory_ok&&irq!=0;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print(irq>0?"Interrupt selftest: PASS\n":irq<0?"Interrupt selftest: SKIP (host harness)\n":"Interrupt selftest: FAIL\n");if(memory_ok&&!live_cap&&disk_load())print(gguf_disk_kind==3?"Model loaded from UEFI USB handoff\n":disk_fs==1?"Model loaded from AICFS disk\n":"Model loaded from GPT/FAT32 disk\n");if(memory_ok&&!physical_probe(&memory)){memory_ok=0;boot_ok=0;print("High RAM selftest: FAIL\n");}else if(physical_high_test())print("High RAM selftest: PASS\n");extern int rest_allocate_buffers(Pmm*);if(!memory_ok||!rest_allocate_buffers(&memory)){print("Insufficient memory for HTTP buffers. Halting.\n");for(;;)__asm__ volatile(ARCH_HALT);}
+void kmain(void){serial_init();rest_init();int irq=interrupt_init();memory_ok=memory_init();hardware_discover();active_dot=cpu_dot(1);unsigned cores=smp_start(active_dot);if(cores>1)gguf_set_parallel(pool_rows);print("\nAICore OS " ARCH_VERSION " | native " ARCH_LABEL "\nNo host OS inside this VM.\nCPU inference: float32 + Q8 primitives\nModel: tiny original causal Transformer\nReference logits: ");int a=ai_selftest(),bq=q8_selftest(active_dot),q=qw_test();print(a?"PASS\n":"FAIL\n");print("Q8 backend: ");print(rest_backend());put('\n');print(bq?"Q8 selftest: PASS\n":"Q8 selftest: FAIL\n");print(q?"Qwen architecture fixture: PASS\n":"Qwen architecture fixture: FAIL\n");print("AI workers: ");putnum(cores);put('\n');int sm=smp_test();boot_ok=a&&bq&&q&&sm&&memory_ok&&irq!=0;print(sm?"AI worker matrix selftest: PASS\n":"AI worker matrix selftest: FAIL\n");print(memory_ok?"PMM selftest: PASS\n":"PMM selftest: FAIL\n");if(memory_ok&&ram_end(MODEL_BASE)>=MODEL_BASE+16 && *(const uint64_t*)MODEL_BASE==0x314d415257514341ull){char c[]="1024";load_qwen(c);}int vm=memory_ok?kernel_heap_init(&memory):0;print(vm>0?"VMM selftest: PASS\n":vm<0?"VMM selftest: SKIP (host harness)\n":"VMM selftest: FAIL\n");if(!vm)boot_ok=0;print(irq>0?"Interrupt selftest: PASS\n":irq<0?"Interrupt selftest: SKIP (host harness)\n":"Interrupt selftest: FAIL\n");if(memory_ok&&!live_cap&&disk_load())print(gguf_disk_kind==3?"Model loaded from UEFI USB handoff\n":disk_fs==1?"Model loaded from AICFS disk\n":"Model loaded from GPT/FAT32 disk\n");if(memory_ok&&!physical_probe(&memory)){memory_ok=0;boot_ok=0;print("High RAM selftest: FAIL\n");}else if(physical_high_test())print("High RAM selftest: PASS\n");extern int rest_allocate_buffers(Pmm*);if(!memory_ok||!rest_allocate_buffers(&memory)){print("Insufficient memory for HTTP buffers. Halting.\n");for(;;)__asm__ volatile(ARCH_HALT);}
 #ifndef __aarch64__
 if(!uefi_boot||(boot_ok&&uefi_boot->network)){nic_init(&memory);}
 #else
@@ -264,10 +265,22 @@ const char *rest_tokenizer_kind(void){return !live_cap||!tokenizer.h?"none":toke
 int rest_template_present(void){return live_cap&&tokenizer.h&&tokenizer.template_present;}
 int rest_tokenize(const char *prompt,unsigned *ids,unsigned cap){return live_cap&&tokenizer.h?tok_encode(&tokenizer,prompt,ids,cap):-1;}
 int rest_chat_ready(void){return live_cap&&tokenizer.h&&tokenizer.chat_kind;}
-static int chat_run(const char *prompt,unsigned max,char *out,size_t cap,RestChatEmit emit,unsigned *input,unsigned *output,int *stop){
+#ifndef __aarch64__
+static int chat_input_yield(void *unused){
+ (void)unused;extern int gop_chat_cancelled(void);
+ for(unsigned i=0;i<16;i++){char c=keyboard_poll();if(c){extern int gop_key(char);gop_key(c);}}
+ return !gop_chat_cancelled();
+}
+#endif
+static int chat_run(const char *prompt,unsigned max,char *out,size_t cap,RestChatEmit emit,unsigned *input,unsigned *output,int *stop,int interactive){
  unsigned ids[128];TokDecoder decoder={{0},0};unsigned written=0;if(!rest_chat_ready()||!max||max>REST_CHAT_MAX_TOKENS||!cap)return 0;
  int n=tok_chat(&tokenizer,prompt,ids,128);if(n<=0||(unsigned)n+max>live_cap)return 0;
  if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot))return 0;
+#ifndef __aarch64__
+ if(interactive)live_state.yield=chat_input_yield;
+#else
+ (void)interactive;
+#endif
  if(emit)emit(0);
  uint64_t t=ticks();for(int i=0;i<n;i++)if(!qw_step(&live_state,ids[i],i+1==n?live_logits:0))return 0;
  last_prefill=ticks()-t;t=ticks();unsigned count=0;*stop=0;
@@ -282,5 +295,7 @@ static int chat_run(const char *prompt,unsigned max,char *out,size_t cap,RestCha
  if(emit&&k)emit(dst);
  last_decode=ticks()-t;*input=n;*output=count;return 1;
 }
-int rest_chat(const char *prompt,unsigned max,char *out,size_t cap,unsigned *input,unsigned *output,int *stop){return chat_run(prompt,max,out,cap,0,input,output,stop);}
-int rest_chat_stream(const char *prompt,unsigned max,RestChatEmit emit,unsigned *input,unsigned *output,int *stop){return emit&&chat_run(prompt,max,rest_chat_text,REST_CHAT_TEXT_CAP,emit,input,output,stop);}
+int rest_chat(const char *prompt,unsigned max,char *out,size_t cap,unsigned *input,unsigned *output,int *stop){return chat_run(prompt,max,out,cap,0,input,output,stop,0);}
+int rest_chat_stream(const char *prompt,unsigned max,RestChatEmit emit,unsigned *input,unsigned *output,int *stop){return emit&&chat_run(prompt,max,rest_chat_text,REST_CHAT_TEXT_CAP,emit,input,output,stop,0);}
+
+int rest_chat_interactive(const char *prompt,unsigned max,RestChatEmit emit,unsigned *input,unsigned *output,int *stop){return emit&&chat_run(prompt,max,rest_chat_text,REST_CHAT_TEXT_CAP,emit,input,output,stop,1);}

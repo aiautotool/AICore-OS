@@ -8,7 +8,7 @@
 typedef struct {unsigned dim,ff,heads,kv,hd,layers,vocab;} QWConfig;
 typedef struct {const float *an,*fn,*qn,*kn;const Q8 *q,*k,*v,*o,*gate,*up,*down;} QWLayer;
 typedef struct {QWConfig c;const Q8 *emb;const float *rope,*norm;QWLayer l[QW_MAX_LAYERS];const GgModel *gg;} QWModel;
-typedef struct {const QWModel *m;unsigned cap,pos;Dot32 dot;float *x,*n,*q,*k,*v,*att,*tmp,*gate,*up,*score,*keys,*vals;Q8 *quant;} QWState;
+typedef struct {const QWModel *m;unsigned cap,pos;Dot32 dot;float *x,*n,*q,*k,*v,*att,*tmp,*gate,*up,*score,*keys,*vals;Q8 *quant;int (*yield)(void *);void *yield_ctx;} QWState;
 int qw_open(QWModel*m,const void*data,size_t len);
 void qw_from_gguf(QWModel*,const GgModel*);
 size_t qw_workspace(const QWModel*m,unsigned cap);

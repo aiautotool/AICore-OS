@@ -1,7 +1,7 @@
 /* Position-independent trampoline copied to physical 0x8000. */
 .section .text
 .code16
-.global ap_start,ap_end
+.global ap_start,ap_end,ap_cr3,ap_stack
 ap_start:
     cli
     cld
@@ -23,7 +23,7 @@ ap_pm:
     mov %cr4,%eax
     or $0x620,%eax
     mov %eax,%cr4
-    mov $0x1000,%eax
+    mov (0x8000+ap_cr3-ap_start),%eax
     mov %eax,%cr3
     mov $0xc0000080,%ecx
     rdmsr
@@ -51,7 +51,8 @@ ap_lm:
     mov %eax,%edi
     inc %eax
     shl $16,%eax
-    add $0x200000,%eax
+    mov (0x8000+ap_stack-ap_start),%edx
+    add %edx,%eax
     mov %rax,%rsp
     xor %ebp,%ebp
     fninit
@@ -64,6 +65,9 @@ ap_halt:
     cli
     hlt
     jmp ap_halt
+.align 4
+ap_cr3: .long 0x1000
+ap_stack: .long 0x200000
 .align 8
 ap_gdt:
     .quad 0,0x00cf9a000000ffff,0x00cf92000000ffff,0x00af9a000000ffff

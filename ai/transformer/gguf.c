@@ -57,13 +57,21 @@ const char *gguf_k_backend(Dot32 dot){
  return dot==dot_avx2||dot==dot_vnni?(k512_ready()?"AVX-512":"AVX2"):"scalar";
 #endif
 }
-void gguf_matvec_dispatch(const GgTensor*t,const float*x,float*y,Dot32 dot){if(t->type>=12&&t->type<=14){
+static void gguf_matvec_local(const GgTensor*t,const float*x,float*y,Dot32 dot){if(t->type>=12&&t->type<=14){
 #ifdef __aarch64__
  if(dot==dot_arm_neon||dot==dot_arm_dp){k_neon(t,x,y);return;}
 #else
  if(dot==dot_avx2||dot==dot_vnni){if(k512_ready())k_avx512(t,x,y);else k_avx2(t,x,y);return;}
 #endif
  }gguf_matvec(t,x,y);}
+static GgParallel gguf_parallel;
+void gguf_set_parallel(GgParallel fn){gguf_parallel=fn;}
+typedef struct {const GgTensor*t;const float*x;float*y;Dot32 dot;} GgJob;
+static void gguf_slice(void*v,size_t a,size_t b){GgJob*j=v;GgTensor part=*j->t;part.data+=a*part.stride;part.rows=(unsigned)(b-a);gguf_matvec_local(&part,j->x,j->y+a,j->dot);}
+void gguf_matvec_dispatch(const GgTensor*t,const float*x,float*y,Dot32 dot){
+ if(gguf_parallel&&t->rows>=64&&(uint64_t)t->rows*t->cols>=65536){GgJob j={t,x,y,dot};gguf_parallel(t->rows,gguf_slice,&j);}
+ else gguf_matvec_local(t,x,y,dot);
+}
 #ifdef AICORE_TEST_K
 int gguf_test_k(const GgTensor*t,const float*x,float*y,unsigned mode){
 #ifdef __aarch64__
@@ -86,7 +94,7 @@ static int tensor(Cur*c,Str*name,GgTensor*t,uint64_t*off){*name=str(c);unsigned 
 static int assign(GgTensor*dst,GgTensor t,unsigned col,unsigned row){if(dst->data||t.cols!=col||t.rows!=row)return 0;*dst=t;return 1;}
 static int norm(const float**dst,GgTensor t,unsigned n){if(*dst||t.type!=0||t.cols!=n||t.rows!=1||((uintptr_t)t.data&3))return 0;*dst=(const float*)t.data;return 1;}
 int gguf_open(GgModel*m,const void*data,size_t bytes){Cur c={data,bytes,0};*m=(GgModel){0};if(u(&c,4)!=0x46554747||u(&c,4)!=3)return 0;uint64_t nt=u(&c,8),nk=u(&c,8);if(!nt||nt>1024||nk>65536)return 0;unsigned align=32,seen=0;Str arch={0};Cur meta=c;
- for(uint64_t i=0;i<nk&&!c.bad;i++){Str k=str(&c);unsigned t=u(&c,4);if(eq(k,"general.architecture")){if(t!=8||arch.p)return 0;arch=str(&c);}else if(eq(k,"general.alignment")){if(t!=4||seen++)return 0;align=u(&c,4);}else if(eq(k,"split.count")){if(t!=2||u(&c,2)!=1)return 0;}else if(eq(k,"general.type")){if(t!=8||!eq(str(&c),"model"))return 0;}else skip(&c,t);}if(c.bad||align<4||align>4096||(align&(align-1)))return 0;const char*prefix;if(eq(arch,"qwen3")){m->arch=1;prefix="qwen3.";}else if(eq(arch,"llama")){m->arch=2;prefix="llama.";}else if(eq(arch,"gemma")){m->arch=3;prefix="gemma.";}else return 0;
+ for(uint64_t i=0;i<nk&&!c.bad;i++){Str k=str(&c);unsigned t=u(&c,4);if(eq(k,"general.name")&&t==8){Str n=str(&c);size_t z=n.n<sizeof(m->name)-1?n.n:sizeof(m->name)-1;for(size_t j=0;j<z;j++){unsigned char ch=n.p[j];m->name[j]=(ch>=32&&ch<127)?(char)ch:'?' ;}m->name[z]=0;}else if(eq(k,"general.architecture")){if(t!=8||arch.p)return 0;arch=str(&c);}else if(eq(k,"general.alignment")){if(t!=4||seen++)return 0;align=u(&c,4);}else if(eq(k,"split.count")){if(t!=2||u(&c,2)!=1)return 0;}else if(eq(k,"general.type")){if(t!=8||!eq(str(&c),"model"))return 0;}else skip(&c,t);}if(c.bad||align<4||align>4096||(align&(align-1)))return 0;const char*prefix;if(eq(arch,"qwen3")){m->arch=1;prefix="qwen3.";}else if(eq(arch,"llama")){m->arch=2;prefix="llama.";}else if(eq(arch,"gemma")){m->arch=3;prefix="gemma.";}else return 0;
  Cur table=c;c=meta;m->theta=10000;m->eps=1e-5f;unsigned keylen=0,vallen=0,rope_dim=0;uint32_t flags=0;
  for(uint64_t i=0;i<nk&&!c.bad;i++){Str k=str(&c),s;unsigned t=u(&c,4);if(!pref(k,prefix,&s)){skip(&c,t);continue;}unsigned *dst=0,bit=0;
 #define FIELD(name,field,b) if(eq(s,name)){dst=&(field);bit=1u<<b;}

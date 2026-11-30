@@ -210,3 +210,10 @@ build/wifi.o: net/wifi/wifi.c net/wifi/wifi.h | build
 wifi-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Inet/wifi net/wifi/wifi.c tests/wifi_test.c -o build/wifi-test
 	./build/wifi-test
+
+.PHONY: gguf-smp-test
+gguf-smp-test: | build
+	$(CC) -O2 -ffp-contract=off -Wall -Wextra $(INCLUDES) -Itools tests/gguf_smp_test.c ai/transformer/gguf.c ai/tensor/q8.c kernel/scheduler/pool.c -pthread -o build/gguf-smp-test
+	./build/gguf-smp-test 1
+	./build/gguf-smp-test 2
+	./build/gguf-smp-test 4

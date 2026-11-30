@@ -27,3 +27,7 @@ User executed `make all uefi` and `python3 tests/uefi_vm_test.py --empty` in Cod
 
 ### P0 graphical USB boot acceptance (user requirement)
 Offline serial boot PASS is not full USB milestone acceptance. Require native UEFI GOP framebuffer desktop rendered by guest kernel, visible without network or host WebUI, with boot status, model status, network settings and input navigation. Validate framebuffer bounds/pixel format, native keyboard/mouse support, and capture actual QEMU graphical output (not a mockup). Preserve serial fallback. Physical display/input acceptance pending. Prioritize before Wi-Fi and Model Store completion.
+
+
+### 2026-12-01 — GOP console correction
+197aff626b96ed128efd7ac89d7663c28b70024f: align scroll cursor to console row grid, protect dashboard area during clearing, erase backspace glyph. Code committed; build/QEMU graphics and physical acceptance pending. Next run: execute empty graphics test and add guarded framebuffer host regression across RGB/BGR and non-multiple-of-16 heights; native xHCI/HID/storage still open. No main/dev-latest promotion.

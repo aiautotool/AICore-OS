@@ -196,3 +196,8 @@ build/gop.o: drivers/console/gop.c kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h
+
+.PHONY: gop-test
+gop-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Ikernel/memory tests/gop_test.c drivers/console/gop.c -o build/gop-test
+	./build/gop-test

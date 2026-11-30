@@ -46,26 +46,50 @@ static void raw(char c){for(unsigned i=0;i<100000;i++){if(inb(COM+5)&0x20){outb(
 extern void gop_put(char);
 static void put(char c){if(c=='\n')raw('\r');raw(c);gop_put(c);}
 static void print(const char *s){while(*s)put(*s++);}
+/* i8042 auxiliary channel, polled: preserve keyboard data and bound all waits. */
+static int ps2_wait_write(void){for(unsigned i=0;i<100000;i++)if(!(inb(0x64)&2))return 1;return 0;}
+static int ps2_command(unsigned char c){if(!ps2_wait_write())return 0;outb(0x64,c);return 1;}
+static int ps2_data(unsigned char c){if(!ps2_wait_write())return 0;outb(0x60,c);return 1;}
+static int ps2_mouse_command(unsigned char c){
+ if(!ps2_command(0xd4)||!ps2_data(c))return 0;
+ for(unsigned i=0;i<100000;i++){unsigned char st=inb(0x64);if((st&0x21)==0x21){unsigned char v=inb(0x60);return v==0xfa;}}
+ return 0;
+}
+static int ps2_mouse_init(void){
+ if(!ps2_command(0xa8)||!ps2_command(0x20))return 0;
+ unsigned char cfg=0;int got=0;for(unsigned i=0;i<100000;i++){unsigned char st=inb(0x64);if((st&0x21)==1){cfg=inb(0x60);got=1;break;}}
+ if(!got||!ps2_command(0x60)||!ps2_data((cfg&~0x22u)))return 0;
+ return ps2_mouse_command(0xf6)&&ps2_mouse_command(0xf4);
+}
+static void ps2_mouse_byte(unsigned char b){
+ static unsigned char packet[3];static unsigned n;
+ if(!n&&!(b&8))return;
+ packet[n++]=b;if(n<3)return;n=0;
+ if(packet[0]&0xc0)return;
+ int dx=(int)packet[1]-(packet[0]&0x10?256:0),dy=(int)packet[2]-(packet[0]&0x20?256:0);
+ extern void gop_mouse(int,int,unsigned);gop_mouse(dx,dy,packet[0]&7);
+}
 /* Poll translated PS/2 set-1 input; firmware must have enabled controller. */
 static char keyboard_poll(void){
  static unsigned shift, extended, caps, pause_bytes, caps_down;
  unsigned char status=inb(0x64);
  if(status==0xff||!(status&1))return 0;
  unsigned char k=inb(0x60);
- if(status&0xe0)return 0;
+ if(status&0xc0)return 0;
+ if(status&0x20){ps2_mouse_byte(k);return 0;}
  if(pause_bytes){--pause_bytes;return 0;}
  if(k==0xe1){pause_bytes=5;extended=0;return 0;}
  if(k==0xe0){extended=1;return 0;}
- if(extended){extended=0;return 0;}
+ if(extended){extended=0;if(k==0x48)return 1;if(k==0x50)return 2;return 0;}
  if(k==0x2a){shift|=1;return 0;} if(k==0x36){shift|=2;return 0;}
  if(k==0xaa){shift&=~1u;return 0;} if(k==0xb6){shift&=~2u;return 0;}
  if(k==0x3a){if(!caps_down)caps^=1;caps_down=1;return 0;}
  if(k==0xba){caps_down=0;return 0;} if(k&0x80)return 0;
- static const char plain[128]={ [2]='1','2','3','4','5','6','7','8','9','0','-','=',8, [16]='q','w','e','r','t','y','u','i','o','p','[',']',10, [30]='a','s','d','f','g','h','j','k','l',';',39,96, [43]=92,'z','x','c','v','b','n','m',',','.','/', [57]=' ' };
+ static const char plain[128]={ [1]=27, [2]='1','2','3','4','5','6','7','8','9','0','-','=',8, [15]='\t', [16]='q','w','e','r','t','y','u','i','o','p','[',']',10, [30]='a','s','d','f','g','h','j','k','l',';',39,96, [43]=92,'z','x','c','v','b','n','m',',','.','/', [57]=' ' };
  static const char upper[128]={ [2]=33,64,35,36,37,94,38,42,40,41,95,43, [26]=123,125, [39]=58,34,126, [43]=124, [51]=60,62,63 };
  char c=plain[k];if(c>='a'&&c<='z'){if((shift!=0)^caps)c-=32;}else if(shift&&upper[k])c=upper[k];return c;
 }
-static char get(void){for(;;){unsigned char s=inb(COM+5);if(s!=0xff&&(s&1))return (char)inb(COM);if(uefi_boot){char c=keyboard_poll();if(c)return c;}nic_poll();tcp_service();if(!uefi_boot)rest_poll();__asm__ volatile("pause");}}
+static char get(void){for(;;){unsigned char s=inb(COM+5);if(s!=0xff&&(s&1))return (char)inb(COM);if(uefi_boot){char c=keyboard_poll();if(c){extern int gop_key(char);if(!gop_key(c))return c;}}nic_poll();tcp_service();if(!uefi_boot)rest_poll();__asm__ volatile("pause");}}
 #endif
 /* Emergency output uses the architecture console. Unexpected exceptions halt. */
 static void hex64(uint64_t v){const char*h="0123456789abcdef";for(int i=60;i>=0;i-=4)put(h[(v>>i)&15]);}
@@ -75,7 +99,22 @@ void exception_report(uint64_t vector,uint64_t error,uint64_t pc,uint64_t addr){
 #endif
     print("FATAL CPU exception vector=");hex64(vector);print(" error=");hex64(error);print(" pc=");hex64(pc);print(" addr=");hex64(addr);put('\n');
 }
-static void line(char *s,unsigned cap){unsigned n=0;for(;;){char c=get();if(c=='\n'||c=='\r'){put('\n');s[n]=0;return;}if(c==8||c==127){if(n){--n;print("\b \b");}}else if((unsigned char)c>=32&&(unsigned char)c!=127&&n+1<cap){s[n++]=c;put(c);}}}
+static void line(char *s,unsigned cap){unsigned n=0;
+#ifndef __aarch64__
+ extern unsigned gop_input_epoch(void);unsigned epoch=uefi_boot?gop_input_epoch():0;
+#endif
+ for(;;){char c=get();
+#ifndef __aarch64__
+  if(uefi_boot&&epoch!=gop_input_epoch()){epoch=gop_input_epoch();n=0;}
+#endif
+  if(c=='\n'||c=='\r'){put('\n');s[n]=0;return;}
+  if(c=='\t'&&n){static const char*commands[]={"help","exit","model","load","unload","status","vocab","gen","test","qtest","qwtest","qload","qrun","chat","mem","hardware","restreset","halt"};const char*match=0;unsigned matches=0;
+   for(unsigned i=0;i<sizeof commands/sizeof commands[0];i++){const char*t=commands[i];unsigned j=0;while(j<n&&t[j]&&s[j]==t[j])j++;if(j==n){match=t;matches++;}}
+   if(matches==1){while(match[n]&&n+1<cap){s[n]=match[n];put(s[n++]);}}
+   continue;}
+  if(c==8||c==127){if(n){--n;print("\b \b");}}else if((unsigned char)c>=32&&(unsigned char)c!=127&&n+1<cap){s[n++]=c;put(c);}
+ }
+}
 static char *word(char **p){while(**p==' ')++*p;if(!**p)return 0;char *s=*p;while(**p&&**p!=' ')++*p;if(**p)*(*p)++=0;return s;}
 /* Model buffer: RAM handoff for diagnostics, native disk load in normal mode. */
 #ifdef __aarch64__
@@ -158,6 +197,8 @@ int rest_model_unload(void){if(!boot_ok||!memory_ok||!live_cap||!gguf_pages||!li
  ok&=pmm_free(&memory,(uintptr_t)live_work,live_pages);ok&=pmm_free(&memory,gguf_meta,gguf_meta_pages);if(gguf_disk_kind!=3)ok&=pmm_free(&memory,gguf_addr,gguf_pages);
  live_pages=gguf_pages=gguf_meta_pages=0;live_work=0;live_logits=0;live_model=(QWModel){0};live_state=(QWState){0};if(!ok)memory_ok=0;return ok;}
 int rest_model_reload(void){return boot_ok&&memory_ok&&!live_cap&&gguf_disk_kind&&load_gguf(&gguf_fs,&gguf_fat,gguf_disk_kind,gguf_disk_bytes);}
+int rest_model_source_available(void){return gguf_disk_kind!=0;}
+uint64_t rest_model_source_bytes(void){return gguf_disk_kind?gguf_disk_bytes:0;}
 const char *rest_k_backend(void){return gguf_k_backend(active_dot);}
 
 const char *rest_backend(void){
@@ -189,7 +230,7 @@ if(uefi_boot){print(boot_ok?"UEFI kernel handoff and selftests: PASS\n":"UEFI ke
 #endif
 if(nic_ready()){print("Native TCP HTTP ready on guest port 8080\nIP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
 #ifndef __aarch64__
-if(uefi_boot){extern void gop_dashboard(int,int,int);gop_dashboard(boot_ok,live_cap!=0,nic_ready());}
+if(uefi_boot){extern void gop_dashboard(int,int,int);extern void gop_mouse(int,int,unsigned);gop_dashboard(boot_ok,live_cap!=0,nic_ready());if(ps2_mouse_init())gop_mouse(0,0,0);}
 if(!uefi_boot)
 #endif
 print("REST: " ARCH_REST "\nType help.\n");
@@ -197,7 +238,11 @@ print("REST: " ARCH_REST "\nType help.\n");
 if(!boot_ok){live_cap=0;tokenizer.h=0;}
 if(arm_api_mode()){for(;;){nic_poll();tcp_service();if(!arm_network_mode())rest_poll();arm_yield();}}
 #endif
-char b[1024];for(;;){print("ai> ");line(b,sizeof b);char *p=b,*cmd=word(&p);if(!cmd)continue;if(eq(cmd,"help"))print("help | model | load | unload | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | chat TEXT | mem | hardware | restreset | halt\n");else if(eq(cmd,"model")){print("Model: ");print(rest_model_format());print(" / ");print(rest_model_arch());print("\nChat ready: ");print(rest_chat_ready()?"yes\n":"no\n");}else if(eq(cmd,"load")){print(rest_model_reload()?"Model loaded\n":"No reloadable model or allocation failed\n");}else if(eq(cmd,"unload")){print(rest_model_unload()?"Model unloaded\n":"No unloadable model or allocation failed\n");}else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"chat")){char *answer=rest_chat_text;unsigned input,output;int stop;if(rest_chat(p,REST_CHAT_MAX_TOKENS,answer,REST_CHAT_TEXT_CAP,&input,&output,&stop)){print("AI: ");print(answer);put('\n');}else print("Chat unavailable or prompt/context invalid.\n");}else if(eq(cmd,"mem")){PmmStats m=rest_memory_stats();print("Free KiB: ");putnum(m.free/1024);print(" Allocated KiB: ");putnum(m.allocated/1024);print(" Reserved KiB: ");putnum(m.reserved/1024);put('\n');}else if(eq(cmd,"hardware")){HardwareInfo h=hardware_info();print("PCI devices: ");putnum(h.pci_devices);print(" ACPI tables: ");putnum(h.acpi_tables);print(" FDT nodes: ");putnum(h.fdt_nodes);print(" NIC: ");putnum(nic_ready());put('\n');}else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile(ARCH_HALT);}else print("Unknown command.\n");}}
+char b[1024];for(;;){print("ai> ");line(b,sizeof b);char *p=b,*cmd=word(&p);if(!cmd)continue;
+#ifndef __aarch64__
+if(eq(cmd,"exit")&&uefi_boot){extern void gop_dashboard(int,int,int);extern void gop_mouse(int,int,unsigned);gop_dashboard(boot_ok,live_cap!=0,nic_ready());gop_mouse(0,0,0);continue;}
+#endif
+if(eq(cmd,"help"))print("help | exit | model | load | unload | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | chat TEXT | mem | hardware | restreset | halt\n");else if(eq(cmd,"model")){print("Model: ");print(rest_model_format());print(" / ");print(rest_model_arch());print("\nChat ready: ");print(rest_chat_ready()?"yes\n":"no\n");}else if(eq(cmd,"load")){print(rest_model_reload()?"Model loaded\n":"No reloadable model or allocation failed\n");}else if(eq(cmd,"unload")){print(rest_model_unload()?"Model unloaded\n":"No unloadable model or allocation failed\n");}else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"chat")){char *answer=rest_chat_text;unsigned input,output;int stop;if(rest_chat(p,REST_CHAT_MAX_TOKENS,answer,REST_CHAT_TEXT_CAP,&input,&output,&stop)){print("AI: ");print(answer);put('\n');}else print("Chat unavailable or prompt/context invalid.\n");}else if(eq(cmd,"mem")){PmmStats m=rest_memory_stats();print("Free KiB: ");putnum(m.free/1024);print(" Allocated KiB: ");putnum(m.allocated/1024);print(" Reserved KiB: ");putnum(m.reserved/1024);put('\n');}else if(eq(cmd,"hardware")){HardwareInfo h=hardware_info();print("PCI devices: ");putnum(h.pci_devices);print(" ACPI tables: ");putnum(h.acpi_tables);print(" FDT nodes: ");putnum(h.fdt_nodes);print(" NIC: ");putnum(nic_ready());put('\n');}else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile(ARCH_HALT);}else print("Unknown command.\n");}}
 
 static uint64_t ticks(void){
 #ifdef __aarch64__

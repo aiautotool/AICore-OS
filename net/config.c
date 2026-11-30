@@ -27,10 +27,42 @@ static void dhcp_receive(const unsigned char*p,size_t n){if(n<240||p[0]!=2||p[1]
 }
 int net_dhcp(void){if(!send_fn)return 0;xid=(uint32_t)clock_fn()^0xa1c04342u;dhcp_state=1;for(unsigned i=0;i<2&&dhcp_state==1;i++){dhcp_send(1);wait_flag(&dhcp_state,2,hz/2);}if(dhcp_state!=2){dhcp_state=0;return 0;}dhcp_state=3;for(unsigned i=0;i<2&&dhcp_state==3;i++){dhcp_send(3);wait_flag(&dhcp_state,4,hz/2);}if(dhcp_state==4)return 1;dhcp_state=0;return 0;}
 unsigned net_dhcp_ready(void){return dhcp_state==4;}uint32_t net_lease_seconds(void){return lease;}
-/* Skip DNS encoded names without following compression pointers (only length needed). */
-static int skip_name(const unsigned char*p,size_t n,size_t*i){while(*i<n){unsigned k=p[(*i)++];if(!k)return 1;if((k&0xc0)==0xc0){if(*i>=n)return 0;unsigned off=((k&63)<<8)|p[(*i)++];return off<n;}if(k>63||k>n-*i)return 0;*i+=k;}return 0;}
+/* Decode compressed DNS names with bounded traversal and normalized ASCII case. */
+static int dns_name(const unsigned char*p,size_t n,size_t*offset,unsigned char out[256]){
+ size_t at=*offset,end=0,used=0;unsigned hops=0;
+ while(at<n&&hops++<128){unsigned len=p[at++];
+  if(!len){if(!end)end=at;if(used>=256)return 0;out[used]=0;*offset=end;return 1;}
+  if((len&0xc0)==0xc0){if(at>=n)return 0;unsigned target=((len&63)<<8)|p[at++];if(target>=n)return 0;if(!end)end=at;at=target;continue;}
+  if((len&0xc0)||len>63||len>n-at||used+len+1>=256)return 0;
+  if(used)out[used++]='.';
+  for(unsigned j=0;j<len;j++){unsigned char c=p[at++];if(c>='A'&&c<='Z')c+=32;out[used++]=c;}
+ }
+ return 0;
+}
+static int dns_equal(const unsigned char*a,const unsigned char*b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
 static unsigned char question[256];static size_t question_len;
-static void dns_receive(const unsigned char*p,size_t n){if(!dns_pending||n<12||r16(p)!=dns_id||(r16(p+2)&0xfa0f)!=0x8000||r16(p+4)!=1)return;size_t i=12;if(question_len>n-i||!eq(p+i,question,question_len))return;i+=question_len;/* Only accept a direct A answer for the original question; no CNAME traversal. */unsigned count=r16(p+6);for(unsigned j=0;j<count;j++){size_t start=i;if(!skip_name(p,n,&i)||n-i<10)return;int owner=(i-start==2&&p[start]==0xc0&&p[start+1]==12)||(i-start==question_len-4&&eq(p+start,question,question_len-4));unsigned t=r16(p+i),c=r16(p+i+2),l=r16(p+i+8);i+=10;if(l>n-i)return;if(owner&&t==1&&c==1&&l==4){cp(answer,p+i,4);dns_ok=1;return;}i+=l;}}
+static void dns_receive(const unsigned char*p,size_t n){
+ if(!dns_pending||n<12||r16(p)!=dns_id||(r16(p+2)&0xfa0f)!=0x8000||(r16(p+2)&0x0200)||r16(p+4)!=1)return;
+ size_t q=12;if(question_len>n-q||!eq(p+q,question,question_len))return;
+ unsigned char current[256],owner[256],target[256];size_t name_at=12;
+ if(!dns_name(p,n,&name_at,current))return;
+ size_t begin=12+question_len;unsigned count=r16(p+6);if(count>64)return;
+ /* Revisit the answer section for each alias; this handles record reordering. */
+ for(unsigned depth=0;depth<8;depth++){
+  size_t at=begin;int alias=0;
+  for(unsigned j=0;j<count;j++){
+   if(!dns_name(p,n,&at,owner)||n-at<10)return;
+   unsigned type=r16(p+at),klass=r16(p+at+2),len=r16(p+at+8);at+=10;if(len>n-at)return;
+   if(klass==1&&dns_equal(owner,current)){
+    if(type==1&&len==4){cp(answer,p+at,4);dns_ok=1;return;}
+    if(type==5&&!alias){size_t next=at;if(!dns_name(p,n,&next,target)||next!=at+len)return;alias=1;}
+   }
+   at+=len;
+  }
+  if(!alias||dns_equal(current,target))return;
+  for(unsigned i=0;i<256;i++){current[i]=target[i];if(!target[i])break;}
+ }
+}
 int net_resolve(const char*name,unsigned char out[4]){if(!name||!out||!send_fn||dns_pending||eq(net_dns,zeroip,4))return 0;unsigned char p[272];z(p,12);dns_id=(uint16_t)(clock_fn()+(uint64_t)dns_id+1);w16(p,dns_id);w16(p+2,0x0100);w16(p+4,1);size_t i=12;const char*s=name;while(*s){if(i>=263)return 0;size_t off=i++;unsigned len=0;while(*s&&*s!='.'){unsigned ch=(unsigned char)*s++;if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='-')||++len>63||i>=263)return 0;p[i++]=ch;}if(!len)return 0;p[off]=len;if(*s)s++;}if(i==12)return 0;p[i++]=0;w16(p+i,1);w16(p+i+2,1);i+=4;question_len=i-12;cp(question,p+12,question_len);dns_pending=1;dns_ok=0;for(unsigned k=0;k<2;k++){if(net_udp_send(net_dns,53000,53,p,i)&&wait_flag(&dns_ok,1,hz))break;}dns_pending=0;if(!dns_ok)return 0;cp(out,answer,4);return 1;}
 void net_control_input(const unsigned char*f,size_t n){if(!send_fn||n<14)return;unsigned type=r16(f+12);const unsigned char*p=f+14;if(type==0x806&&n>=42&&eq(f,local,6)&&r16(p)==1&&r16(p+2)==0x800&&p[4]==6&&p[5]==4&&r16(p+6)==2&&eq(p+8,f+6,6)&&eq(p+14,next_ip,4)&&eq(p+18,local,6)&&eq(p+24,net_ip,4)){cp(next_mac,p+8,6);arp_ok=1;return;}
  if(type!=0x800||n<42||(!eq(f,local,6)&&!eq(f,broadcast,6))||p[0]!=0x45||p[9]!=17||(r16(p+6)&0xbfff)||net_checksum(p,20))return;

@@ -13,6 +13,16 @@ static unsigned char seen[256] __attribute__((unused));
 static unsigned char buses[256];static unsigned count;
 static void __attribute__((unused)) scan(void){count=1;buses[0]=0;seen[0]=1;for(unsigned k=0;k<count;k++){unsigned b=buses[k];for(unsigned d=0;d<32;d++){if((pci_read32(b,d,0,0)&0xffff)==0xffff)continue;unsigned nf=(pci_read32(b,d,0,0xc)&0x800000)?8:1;for(unsigned f=0;f<nf;f++){uint32_t id=pci_read32(b,d,f,0);if((id&0xffff)==0xffff)continue;uint32_t cl=pci_read32(b,d,f,8)>>16;info.pci_devices++;if((cl>>8)==1)info.storage++;if((cl>>8)==2)info.network++;if(cl==0x0604){unsigned sec=(pci_read32(b,d,f,0x18)>>8)&255;if(sec&&!seen[sec]&&count<256){seen[sec]=1;buses[count++]=sec;}}}}}}
 int pci_find(uint16_t vendor,uint16_t device,unsigned *b,unsigned *d,unsigned *f){for(unsigned k=0;k<count;k++)for(unsigned j=0;j<32;j++)for(unsigned z=0;z<8;z++){if(pci_read32(buses[k],j,z,0)==((uint32_t)device<<16|vendor)){*b=buses[k];*d=j;*f=z;return 1;}}return 0;}
+int pci_wireless_candidate(uint16_t *vendor,uint16_t *device){
+ for(unsigned k=0;k<count;k++)for(unsigned d=0;d<32;d++)for(unsigned f=0;f<8;f++){
+  uint32_t id=pci_read32(buses[k],d,f,0);if((id&0xffff)==0xffff)continue;
+  uint32_t cls=pci_read32(buses[k],d,f,8)>>16;if(cls!=0x0280)continue;
+  if(vendor)*vendor=(uint16_t)id;
+  if(device)*device=(uint16_t)(id>>16);
+  return 1;
+ }
+ return 0;
+}
 HardwareInfo hardware_info(void){return info;}
 #ifdef __aarch64__
 extern uintptr_t arm_fdt_pointer;

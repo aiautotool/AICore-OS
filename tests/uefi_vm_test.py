@@ -1,20 +1,39 @@
 #!/usr/bin/env python3
 """Real OVMF removable USB path; no BIOS/host RAM injection, synthetic GGUF only."""
-import http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
+import argparse, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];os.chdir(ROOT);sys.path.insert(0,str(ROOT/'tools'))
 from uefi_usb import build
 from auto_vm_bench import request
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--empty', action='store_true', help='boot without a model or network')
+parser.add_argument('--cores', type=int, choices=range(1,9), default=1)
+parser.add_argument('--dns', action='store_true', help='also resolve a public hostname (requires host Internet)')
+parser.add_argument('--gui-screenshots', action='store_true', help='capture Home and Chat after PS/2 navigation')
+parser.add_argument('--firmware-code', type=Path)
+parser.add_argument('--firmware-vars', type=Path)
+a=parser.parse_args()
+if a.empty and a.dns: parser.error('--dns cannot be used with --empty')
 qemu=shutil.which('qemu-system-x86_64');assert qemu,'QEMU required'
-code=next((p for p in (Path('/usr/share/OVMF/OVMF_CODE_4M.fd'),Path('/usr/share/OVMF/OVMF_CODE.fd')) if p.is_file()),None);assert code,'OVMF required'
-vars=code.with_name(code.name.replace('CODE','VARS'));assert vars.is_file()
-empty='--empty' in sys.argv
+pairs=[(Path('/usr/share/OVMF/OVMF_CODE_4M.fd'),Path('/usr/share/OVMF/OVMF_VARS_4M.fd')),
+       (Path('/usr/share/OVMF/OVMF_CODE.fd'),Path('/usr/share/OVMF/OVMF_VARS.fd')),
+       (Path('/opt/homebrew/share/qemu/edk2-x86_64-code.fd'),Path('/opt/homebrew/share/qemu/edk2-i386-vars.fd'))]
+if a.firmware_code or a.firmware_vars:
+ if not a.firmware_code or not a.firmware_vars: parser.error('supply both firmware paths')
+ code,vars=a.firmware_code,a.firmware_vars
+else:
+ pair=next(((c,v) for c,v in pairs if c.is_file() and v.is_file()),None)
+ assert pair,'OVMF firmware pair required';code,vars=pair
+assert code.is_file() and vars.is_file(),'firmware files do not exist'
+empty=a.empty
 with tempfile.TemporaryDirectory() as td:
  d=Path(td);img=d/'usb.img';v=d/'vars.fd';shutil.copyfile(vars,v)
  build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,None if empty else 'build/qwen3-chat-fixture.gguf',not empty)
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
  log=Path('build/uefi-empty.log' if empty else 'build/uefi-boot.log')
- cmd=[qemu,'-machine','q35','-accel','tcg','-cpu','max','-m','256M','-smp','1','-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
+ cmd=[qemu,'-machine','q35','-accel','tcg,thread=multi','-cpu','max','-m','256M','-smp',str(a.cores),'-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
+ if a.gui_screenshots:
+  i=cmd.index('-monitor');cmd[i+1]=f'unix:{d / "monitor.sock"},server=on,wait=off'
  if empty:
   # No NIC or user-mode network backend in offline acceptance.
   i=cmd.index('-netdev');del cmd[i:i+4];cmd.extend(['-nic','none'])
@@ -25,20 +44,57 @@ with tempfile.TemporaryDirectory() as td:
    while ('UEFI kernel handoff and selftests: PASS' if empty else 'Native TCP HTTP ready') not in log.read_text(errors='replace'):
     if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('UEFI USB boot timeout')
     time.sleep(.2)
+   if a.gui_screenshots:
+    # Screenshots are artifacts for human visual inspection; the byte comparison
+    # verifies navigation caused a change but is not visual acceptance.
+    monitor=socket.socket(socket.AF_UNIX);monitor.settimeout(10)
+    monitor.connect(str(d/'monitor.sock'));time.sleep(.2);monitor.recv(4096)
+    def hmp(command):
+     monitor.sendall((command+'\n').encode());time.sleep(.4);return monitor.recv(65536)
+    time.sleep(3);home=(ROOT/'build/uefi-gui-home.ppm').resolve()
+    hmp('screendump '+str(home));hmp('sendkey down');time.sleep(4)
+    chatshot=(ROOT/'build/uefi-gui-chat.ppm').resolve();hmp('screendump '+str(chatshot))
+    hmp('sendkey esc');time.sleep(3);hmp('sendkey t');time.sleep(3)
+    terminal=(ROOT/'build/uefi-gui-terminal.ppm').resolve();hmp('screendump '+str(terminal))
+    for key in ('e','x','i','t','ret'):hmp('sendkey '+key)
+    time.sleep(3);returned=(ROOT/'build/uefi-gui-return.ppm').resolve();hmp('screendump '+str(returned));monitor.close()
+    assert all(p.is_file() for p in (home,chatshot,terminal,returned))
+    assert home.read_bytes()!=chatshot.read_bytes() and terminal.read_bytes()!=returned.read_bytes()
+    print('PASS GUI changed after keyboard navigation and terminal exit; screenshots require visual inspection')
    if empty:
-    assert 'No model: continuing to kernel' in log.read_text(errors='replace')
-    print('PASS model-free offline UEFI USB boot')
+    serial=log.read_text(errors='replace')
+    assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial
+    print(f'PASS model-free offline UEFI USB boot with {a.cores} worker(s)')
     sys.exit(0)
-   h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==1,h
+   h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==a.cores,h
    m,_,_=request(port,'/system/memory');assert m['memory_source']=='uefi' and m['pmm_ready'] and m['vmm_ready'],m
    st,_,_=request(port,'/system/storage');assert st['driver']=='uefi-handoff' and st['model_from_disk'],st
+   hw,_,_=request(port,'/system/hardware');assert hw['nic_ready'] and hw['dhcp'],hw
+   if a.dns:
+    dns,_,_=request(port,'/system/dns?name=huggingface.co',timeout=20);assert dns.get('address'),dns
+    print('PASS guest DHCP and external DNS:',dns['address'])
    msg={'model':'aicore-gguf','messages':[{'role':'user','content':'AI là gì? 😀'}],'max_tokens':4}
    chat,_,_=request(port,'/v1/chat/completions',msg);assert chat['choices'][0]['message']['content']=='AAAA',chat
    c=http.client.HTTPConnection('127.0.0.1',port,timeout=30)
    try:
     c.request('POST','/v1/chat/completions',json.dumps(dict(msg,stream=True)),{'Content-Type':'application/json'});r=c.getresponse();assert r.status==200 and r.chunked;data=r.read();assert b'data: [DONE]' in data,data
    finally:c.close()
-   print('PASS actual OVMF USB boot, UEFI PMM/VMM, GGUF text chat and SSE')
+   def lifecycle(action):
+    # Close each connection and allow the tiny single-socket server to retire it.
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+    try:
+     c.request('POST','/system/model/'+action,body=b'',headers={'Connection':'close'})
+     r=c.getresponse();body=r.read();assert r.status==200 and json.loads(body)['ok'],(r.status,body)
+    finally:c.close()
+    time.sleep(.5)
+   lifecycle('unload')
+   model,_,_=request(port,'/system/model',timeout=20);assert model['format']=='none' and not model['chat_ready'],model
+   time.sleep(.5);lifecycle('load')
+   model,_,_=request(port,'/system/model',timeout=20);assert model['format']=='gguf' and model['chat_ready'],model
+   time.sleep(.5)
+   again,_,_=request(port,'/v1/chat/completions',msg,timeout=30);assert again['choices'][0]['message']['content']=='AAAA',again
+   print('PASS unload, reload and repeat inference from the same UEFI model')
+   print(f'PASS actual OVMF USB boot, {a.cores} worker(s), DHCP, UEFI PMM/VMM, GGUF text chat and SSE')
   finally:
    proc.terminate()
    try:proc.wait(timeout=5)

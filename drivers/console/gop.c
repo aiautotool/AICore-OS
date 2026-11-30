@@ -5,13 +5,14 @@
 #include "discovery.h"
 #include "wifi.h"
 #include "pmm.h"
+#include "vmm.h"
 #include "config.h"
 /* Tiny read-only framebuffer console, 5x7 glyphs at 2x scale. No firmware calls. */
 static const unsigned char font[36][7]={
  {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,14},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
 static unsigned x,y;static int started; static unsigned top=48;
-static int desktop, screen, system_ok, model_ready, network_ready;
+static int desktop, screen, system_ok, network_ready;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
 int gop_chat_cancelled(void){return chat_cancel;}
@@ -21,6 +22,7 @@ extern const char *rest_model_format(void),*rest_model_arch(void),*rest_model_na
 extern uint64_t storage_bytes(void),rest_model_source_bytes(void);
 extern int rest_model_source_available(void);
 static int mouse_x=-1,mouse_y,mouse_saved;static unsigned mouse_buttons;
+static uint32_t *wallpaper_cache;static unsigned cache_width,cache_height,cache_dim,cache_valid;
 static int terminal_mode,terminal_started;static unsigned term_x,term_y,term_left,term_right,term_top,term_bottom;
 static void terminal_start(const UefiBoot*h);
 static void cursor_restore(const UefiBoot*h);static void cursor_draw(const UefiBoot*h);
@@ -66,7 +68,13 @@ static void rounded(const UefiBoot*h,unsigned px,unsigned py,unsigned w,unsigned
 }
 static void panel(const UefiBoot*h,unsigned px,unsigned py,unsigned w,unsigned ht,uint32_t border,uint32_t fill){
  rounded(h,px+3,py+6,w,ht,16,0x050a19);rounded(h,px,py,w,ht,14,border);if(w>2&&ht>2)rounded(h,px+1,py+1,w-2,ht-2,13,fill);
- if(w>20&&ht>30){unsigned r=((fill>>16)&255),g=((fill>>8)&255),b=(fill&255);r+=(255-r)/12;g+=(255-g)/12;b+=(255-b)/12;rect(h,px+12,py+2,w-24,1,(r<<16)|(g<<8)|b);}
+ if(w>28&&ht>30){
+  unsigned fr=(fill>>16)&255,fg=(fill>>8)&255,fb=fill&255;
+  unsigned br=(border>>16)&255,bg=(border>>8)&255,bb=border&255;
+  unsigned band=ht<70?ht/3:22;
+  for(unsigned row=0;row<band;row++){unsigned a=(band-row)*3;unsigned r=(fr*(256-a)+br*a)>>8,g=(fg*(256-a)+bg*a)>>8,b=(fb*(256-a)+bb*a)>>8;rect(h,px+14,py+2+row,w-28,1,(r<<16)|(g<<8)|b);}
+  rect(h,px+14,py+2,w-28,1,((fr+(br>>2))<<16)|((fg+(bg>>2))<<8)|(fb+(bb>>2)));
+ }
 }
 static void stroke(const UefiBoot*h,int x0,int y0,int x1,int y1,unsigned width,uint32_t color){
  int dx=x1>x0?x1-x0:x0-x1, sx=x0<x1?1:-1, dy=-(y1>y0?y1-y0:y0-y1), sy=y0<y1?1:-1, err=dx+dy;
@@ -159,7 +167,7 @@ static void model_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  if(source){p=ui_add(buf,"Source bytes: ");ui_num(p,rest_model_source_bytes());title(h,rx+14,451,buf);}
  title(h,rx+14,ht-105,"L: load    U: unload");
 }
-static void model_command(int load){int ok=load?rest_model_reload():rest_model_unload();model_action=ok?(load?1:2):(load?3:4);model_ready=rest_qwen_context()!=0;}
+static void model_command(int load){int ok=load?rest_model_reload():rest_model_unload();model_action=ok?(load?1:2):(load?3:4);}
 static void settings_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  unsigned mainw=(area*55)/100,gap=12,rx=left+mainw+gap,rw=area-mainw-gap;const char*tabs[]={"Display","Input","Storage","System"};char buf[80],*p;PmmStats m=rest_memory_stats();
  logo(h,left+8,80);text_scaled(h,left+58,74,"System Settings",2);title(h,left+60,115,"View system status and appearance");
@@ -185,19 +193,29 @@ static void desktop_draw(void){
  const UefiBoot*h=uefi_boot;if(!valid(h))return;
  mouse_saved=0;
  unsigned w=h->width,ht=h->height;
- /* Bilinear sampling keeps the compact framebuffer asset smooth at any mode. */
+ /* Cache the rendered wallpaper: input and streamed chat redraws should not
+    resample every pixel. Limit allocation and retain the low-memory fallback. */
  volatile uint32_t *fb=(void*)h->fb;
- for(unsigned py=0;py<ht;py++)for(unsigned px=0;px<w;px++){
+ size_t pixels=(size_t)w*ht;
+ if(!wallpaper_cache&&pixels<=2097152&&kernel_heap_ready()){
+  wallpaper_cache=kmalloc(pixels*sizeof(uint32_t));
+  if(wallpaper_cache){cache_width=w;cache_height=ht;}
+ }
+ int cache_ok=wallpaper_cache&&cache_width==w&&cache_height==ht;
+ if(cache_ok&&cache_valid&&cache_dim==dim_background){
+  for(unsigned py=0;py<ht;py++)for(unsigned px=0;px<w;px++)fb[(uint64_t)py*h->stride+px]=wallpaper_cache[(size_t)py*w+px];
+ }else for(unsigned py=0;py<ht;py++)for(unsigned px=0;px<w;px++){
   unsigned sx=(uint64_t)px*111*256/(w-1),sy=(uint64_t)py*62*256/(ht-1),x0=sx>>8,y0=sy>>8,fx=sx&255,fy=sy&255;
   unsigned x1=x0<111?x0+1:x0,y1=y0<62?y0+1:y0;
   unsigned weights[4]={(256-fx)*(256-fy),fx*(256-fy),(256-fx)*fy,fx*fy};
   unsigned samples[4]={wallpaper[y0*112+x0],wallpaper[y0*112+x1],wallpaper[y1*112+x0],wallpaper[y1*112+x1]};
   unsigned r=0,g=0,b=0;for(unsigned i=0;i<4;i++){r+=((samples[i]>>11)&31)*weights[i];g+=((samples[i]>>5)&63)*weights[i];b+=(samples[i]&31)*weights[i];}
   /* Dim the wallpaper to preserve contrast behind live UI. */
-  r=(r>>16)*(dim_background?3:5);g=(g>>16)*(dim_background?1:2);b=(b>>16)*(dim_background?3:5);fb[(uint64_t)py*h->stride+px]=rgb(h,(r<<16)|(g<<8)|b);
+  r=(r>>16)*(dim_background?3:5);g=(g>>16)*(dim_background?1:2);b=(b>>16)*(dim_background?3:5);uint32_t color=rgb(h,(r<<16)|(g<<8)|b);fb[(uint64_t)py*h->stride+px]=color;if(cache_ok)wallpaper_cache[(size_t)py*w+px]=color;
  }
+ if(cache_ok){cache_dim=dim_background;cache_valid=1;}
  rounded(h,0,0,w,54,18,0x071226);logo(h,18,8);title(h,62,9,"AICore OS v1.1");title(h,62,28,"Native AI Operating System");
- if(w>650)title(h,w-270,18,network_ready?"NETWORK READY":"Network offline");
+ if(w>650)title(h,w-270,18,network_ready?(net_dhcp_ready()?"Ethernet: DHCP":"Ethernet: no DHCP"):"Ethernet unavailable");
  unsigned side=w>=800?225:135;panel(h,12,64,side-18,ht>96?ht-96:1,0x273a68,0x081329);
  const char*nav[]={"Home","AI Chat","Model Manager","Network","Settings","Terminal","About"};
  for(unsigned i=0;i<7;i++){unsigned yy=78+i*42;if(yy+30>=ht)break;if((int)i==screen)panel(h,20,yy-5,side-34,31,0x8265ef,0x243c76);icon(h,i<5?i:4,30,yy-2,0x91a9df);title(h,72,yy+2,nav[i]);}
@@ -217,7 +235,7 @@ static void desktop_draw(void){
   uint32_t colors[]={0x9250ef,0x1688df,0x09bb9d,0xd2a04d};
   unsigned gap=8, cw=(area-3*gap)/4;
   if(cw>=65){for(unsigned i=0;i<4;i++){unsigned xx=left+i*(cw+gap);panel(h,xx,150,cw,150,colors[i],i==0?0x251b54:i==1?0x082d55:i==2?0x073f43:0x433929);icon(h,i==3?4:i+1,xx+16,168,colors[i]);title(h,xx+16,215,labels[i]);title(h,xx+16,244,details[i]);}}
-  if(ht>390){panel(h,left,318,area,ht-363,0x315d9a,0x09152c);icon(h,1,left+16,335,0x9879ef);title(h,left+58,339,"AI Chat");rect(h,left+1,378,area-2,1,0x274f80);title(h,left+22,400,model_ready?"Model loaded":"No model loaded");title(h,left+22,427,"Select AI Chat from menu");}
+  if(ht>390){panel(h,left,318,area,ht-363,0x315d9a,0x09152c);icon(h,1,left+16,335,0x9879ef);title(h,left+58,339,"AI Chat");rect(h,left+1,378,area-2,1,0x274f80);title(h,left+22,400,rest_qwen_context()?"Model loaded":"No model loaded");title(h,left+22,427,"Select AI Chat from menu");}
  }else{
   panel(h,left,132,area,ht>185?ht-185:1,0x315d9a,0x09152c);
   title(h,left+16,151,nav[screen]);
@@ -227,7 +245,7 @@ static void desktop_draw(void){
    else title(h,left+20,193,rest_chat_ready()?"Type a message and press Enter":"No chat model loaded. Add MODEL.GUF to the USB image.");
    if(ht>260){panel(h,left+15,ht-105,area-30,43,0x7569c2,0x182342);title(h,left+27,ht-94,chat_len?chat_prompt:"Type a message and press Enter");}
   }
-  if(screen==2){title(h,left+16,193,model_ready?"Model loaded":"No model loaded");title(h,left+16,220,"L: load   U: unload   Esc: Home");}
+  if(screen==2){title(h,left+16,193,rest_qwen_context()?"Model loaded":"No model loaded");title(h,left+16,220,"L: load   U: unload   Esc: Home");}
   if(screen==3){
    title(h,left+16,193,network_ready?"Ethernet adapter available":"Ethernet offline");
    title(h,left+16,232,"Wi-Fi scan and connection unavailable");
@@ -258,7 +276,7 @@ static void desktop_draw(void){
    q=ui_add(buf,"Format: ");ui_add(q,rest_model_format());title(h,rx+12,450,buf);
    q=ui_add(buf,"Context: ");ui_num(q,rest_qwen_context());title(h,rx+12,475,buf);
    title(h,rx+12,500,rest_chat_ready()?"Chat ready":"Chat unavailable");
-   title(h,rx+12,525,"Name / quant: unavailable");
+   title(h,rx+12,525,rest_model_name());
   }else {title(h,rx+12,428,"No model loaded");title(h,rx+12,455,"Add GGUF to boot image");}
  }
 
@@ -275,7 +293,7 @@ static void terminal_start(const UefiBoot*h){
  term_x=term_left;term_y=term_top;
 }
 static void open_terminal(void){desktop=0;terminal_mode=1;terminal_started=0;gop_put(0);gop_put('a');gop_put('i');gop_put('>');gop_put(' ');if(mouse_x<0){mouse_x=(int)uefi_boot->width/2;mouse_y=(int)uefi_boot->height/2;}cursor_draw(uefi_boot);}
-void gop_dashboard(int ok,int model,int network){system_ok=ok;model_ready=model;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;desktop_draw();}
+void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;desktop_draw();}
 /* Render output as it is generated; inference itself still runs synchronously. */
 static void chat_emit(const char *chunk){
  static unsigned used;

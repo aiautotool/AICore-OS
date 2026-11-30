@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as td:
             c,n=entry(directory,name);assert chain(c)[:n]==path.read_bytes()
         assert entry(root,b'NET     ON ')==(0,0)
     pe=efi.read_bytes();off=struct.unpack_from('<I',pe,60)[0];assert pe[off:off+4]==b'PE\0\0';opt=off+24;assert struct.unpack_from('<H',pe,opt)[0]==0x20b and struct.unpack_from('<H',pe,opt+68)[0]==10;assert struct.unpack_from('<II',pe,opt+112+5*8)[1]>0
-    el=kernel.read_bytes();assert el[:4]==b'\x7fELF' and struct.unpack_from('<Q',el,24)[0]==0x800000
+    el=kernel.read_bytes();assert el[:4]==b'\x7fELF' and struct.unpack_from('<Q',el,24)[0]==0x2000000
     try:build(efi,kernel,out)
     except ValueError:pass
     else:raise AssertionError('overwrote image')

@@ -1,7 +1,7 @@
 name: AICore UEFI USB acceptance
 on:
   push:
-    branches: [v0.13-bare-metal, v0.14-uefi-model-free, dev-latest]
+    branches: [v0.13-bare-metal, v0.14-uefi-model-free, dev-latest, 'v1.*']
   workflow_dispatch:
 permissions:
   contents: read

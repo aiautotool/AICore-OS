@@ -15,6 +15,9 @@ with tempfile.TemporaryDirectory() as td:
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
  log=Path('build/uefi-empty.log' if empty else 'build/uefi-boot.log')
  cmd=[qemu,'-machine','q35','-accel','tcg','-cpu','max','-m','256M','-smp','1','-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
+ if empty:
+  # No NIC or user-mode network backend in offline acceptance.
+  i=cmd.index('-netdev');del cmd[i:i+4];cmd.extend(['-nic','none'])
  with log.open('wb') as f:
   proc=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
   try:

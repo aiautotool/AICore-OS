@@ -13,3 +13,9 @@ OVMF run 46245445762 starts EFI application but returns Not Found before handoff
 - dev-latest unchanged; no physical hardware acceptance.
 
 2026-11-30: ATA driver integrated on v1.0 at a1f069e05cf9583e890e3827676ba9c5994c20b4. Build and real 8B acceptance pending; no promotion.
+
+## USB boot P0 — regression corrections
+
+- f66f6ee: image test expected obsolete 8 MiB ELF entry; linker now uses 32 MiB. Corrected assertion, not proof of OVMF handoff.
+- 92400a2: empty-model VM acceptance removes RTL8139 and user networking and disables default NIC. Actual OVMF run pending.
+- Next: verify CI, inspect loader stage diagnostics and fix actual handoff failure; physical USB acceptance remains open. No promotion.

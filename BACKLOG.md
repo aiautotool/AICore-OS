@@ -31,3 +31,6 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 
 ### 2026-12-01 — GOP console correction
 197aff626b96ed128efd7ac89d7663c28b70024f: align scroll cursor to console row grid, protect dashboard area during clearing, erase backspace glyph. Code committed; build/QEMU graphics and physical acceptance pending. Next run: execute empty graphics test and add guarded framebuffer host regression across RGB/BGR and non-multiple-of-16 heights; native xHCI/HID/storage still open. No main/dev-latest promotion.
+
+### 2026-12-01 — guarded GOP regression
+8388d49 adds tests/gop_test.c; 4907cfd adds make gop-test. Covers 116 RGB/BGR height combinations, scroll, padding/canaries and invalid framebuffer size. Host execution and QEMU graphics pending; commit workflow lookup returned 0 PR-triggered runs (not evidence of no push CI). Next run execute host regression, fix failures, then QEMU graphics and xHCI/HID. Physical validation pending; main/dev-latest unchanged.

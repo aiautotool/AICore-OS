@@ -170,6 +170,7 @@ if(uefi_boot){print(boot_ok?"UEFI kernel handoff and selftests: PASS\n":"UEFI ke
 #endif
 if(nic_ready()){print("Native TCP HTTP ready on guest port 8080\nIP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
 #ifndef __aarch64__
+if(uefi_boot){extern void gop_dashboard(int,int,int);gop_dashboard(boot_ok,live_cap!=0,nic_ready());}
 if(!uefi_boot)
 #endif
 print("REST: " ARCH_REST "\nType help.\n");

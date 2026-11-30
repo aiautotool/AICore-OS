@@ -23,3 +23,7 @@ OVMF run 46245445762 starts EFI application but returns Not Found before handoff
 
 ### 2026-11-30 — Codespaces offline USB acceptance
 User executed `make all uefi` and `python3 tests/uefi_vm_test.py --empty` in Codespaces on v1.0 and supplied terminal output: PASS model-free offline UEFI USB boot; OVMF USB device boot; ELF loaded; No model: continuing to kernel; PMM/VMM/interrupt/Q8/AI worker selftests PASS; UEFI kernel handoff and selftests: PASS; LAN disabled; QEMU terminated by test harness. Exact tested commit SHA not supplied. This is user-observed QEMU TCG evidence, not independent CI or physical hardware acceptance. Next: record tested SHA, test model-bearing UEFI path, native xHCI/HID/storage and physical USB validation. No promotion to main/dev-latest.
+
+
+### P0 graphical USB boot acceptance (user requirement)
+Offline serial boot PASS is not full USB milestone acceptance. Require native UEFI GOP framebuffer desktop rendered by guest kernel, visible without network or host WebUI, with boot status, model status, network settings and input navigation. Validate framebuffer bounds/pixel format, native keyboard/mouse support, and capture actual QEMU graphical output (not a mockup). Preserve serial fallback. Physical display/input acceptance pending. Prioritize before Wi-Fi and Model Store completion.

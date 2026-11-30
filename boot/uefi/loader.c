@@ -29,7 +29,11 @@ static const Char16 banner[]=L"AICore UEFI USB preview\r\n";
 static const Char16 * volatile relocated_banner=banner;
 static void zero(void*p,size_t n){volatile unsigned char*d=p;while(n--)*d++=0;}
 static void copy(void*p,const void*s,size_t n){unsigned char*d=p;const unsigned char*b=s;while(n--)*d++=*b++;}
-static void print(System*s,const Char16*t){if(s->out)s->out->output(s->out,t);}
+/* Bounded COM1 diagnostic mirror for headless OVMF; no dependency on GOP. */
+static void serial_byte(uint8_t c){
+ for(unsigned i=0;i<10000;i++){uint8_t status;__asm__ volatile("inb %1,%0":"=a"(status):"Nd"((uint16_t)0x3fd));if(status==0xff)return;if(status&0x20){__asm__ volatile("outb %0,%1"::"a"(c),"Nd"((uint16_t)0x3f8));return;}}
+}
+static void print(System*s,const Char16*t){for(const Char16*p=t;*p;p++)serial_byte(*p<128?(uint8_t)*p:'?');if(s->out)s->out->output(s->out,t);}
 static void print_status(System*s,const Char16*stage,Status st){
  Char16 hex[19];hex[0]='0';hex[1]='x';
  for(unsigned i=0;i<16;i++){unsigned v=(unsigned)(st>>(60-4*i))&15;hex[2+i]=(Char16)(v<10?'0'+v:'A'+v-10);}

@@ -59,6 +59,10 @@ with tempfile.TemporaryDirectory() as td:
       assert pixel(2,2)==bytes.fromhex('17365b'), 'dashboard header absent'
       assert pixel(14,54)==bytes.fromhex('14532d'), 'ready panel absent'
       assert pixel(14,94)==bytes.fromhex('243247'), 'model panel absent'
+      assert pixel(14,134)==bytes.fromhex('243247'), 'network panel absent'
+      # Check actual white glyph pixels in each status panel, not just colored rectangles.
+      for label, y0 in [('ready',60),('model',100),('network',140)]:
+       assert any(pixel(x,y)==b'\xff\xff\xff' for y in range(y0,y0+14) for x in range(20,min(w,200))), label+' text absent'
       print(f'PASS guest GOP dashboard pixels {w}x{h}: {shot}')
     print('PASS model-free offline UEFI USB boot')
     sys.exit(0)

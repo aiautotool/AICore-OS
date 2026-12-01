@@ -50,3 +50,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - HEAD caaad15: UEFI run 46721187573 and BIOS run 46721187246 both completed successfully; UEFI image regression and offline/model-bearing VM steps passed. Earlier regression commit 4bbacdf also passed both workflows (46721156362, 46721156317).
 - 1e5c00e: offline OVMF acceptance now invokes the actual public `make usb-image` target with a temporary output path, rather than constructing a separate image directly. Existing model-bearing fixture and offline no-NIC assertions preserved. Pending CI; no local QEMU or physical hardware execution claimed.
 - Next: verify new CI, inspect native xHCI/HID/storage code and implement bounded controller initialization/driver tests as applicable. Physical USB, internal disk non-write validation, Wi-Fi and native HTTPS persistent download remain open. No main/dev-latest promotion.
+
+## 2026-12-02 — xHCI discovery foundation
+
+- aa42288: UEFI run 46733141206 and BIOS run 46733141734 completed successfully; actual default USB image offline OVMF step passed. Prior 1e5c00e runs 46733116513 and 46733116491 also succeeded. No physical hardware claim.
+- fa1254cc / 46f3f15a: added read-only exact PCI class/subclass/programming-interface lookup (xHCI 0x0c0330), respects multifunction header and absent devices, rejects invalid arguments; reset enumeration state before rescan. No BAR writes, DMA or controller initialization yet. Pending build/CI and dedicated mock PCI tests.
+- Next: mock PCI class lookup tests, safe BAR decoding and mapped MMIO bounds, xHCI capability discovery and bounded reset/rings. Native HID/storage, internal disk non-write and physical validation remain open; Wi-Fi/HTTPS cache pending. No promotion.

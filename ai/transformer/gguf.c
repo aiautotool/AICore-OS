@@ -72,6 +72,26 @@ void gguf_matvec_dispatch(const GgTensor*t,const float*x,float*y,Dot32 dot){
  if(gguf_parallel&&t->rows>=64&&(uint64_t)t->rows*t->cols>=65536){GgJob j={t,x,y,dot};gguf_parallel(t->rows,gguf_slice,&j);}
  else gguf_matvec_local(t,x,y,dot);
 }
+/* Submit projections sharing an activation as one worker job. Rows retain
+   their original order and kernel, including Q8 activation quantization. */
+typedef struct {const GgTensor *const *t;const float *x;const Q8 *quant;float *const *y;unsigned count;Dot32 dot;} GgGroup;
+static void gguf_group_slice(void *v,size_t begin,size_t end){
+ GgGroup *j=v;size_t base=0;
+ for(unsigned i=0;i<j->count;i++){
+  const GgTensor *t=j->t[i];size_t limit=base+t->rows;
+  if(begin<limit&&end>base){size_t a=begin>base?begin-base:0,b=end<limit?end-base:t->rows;
+   if(t->type==8)q8_matvec_local((const Q8*)t->data+a*(t->cols/32),j->quant,j->y[i]+a,b-a,t->cols,j->dot);
+   else {GgTensor part=*t;part.data+=a*t->stride;part.rows=(unsigned)(b-a);gguf_matvec_local(&part,j->x,j->y[i]+a,j->dot);}
+  }
+  base=limit;
+ }
+}
+void gguf_matvec_group(const GgTensor *const *t,const float*x,const Q8*quant,float *const*y,unsigned count,Dot32 dot){
+ size_t rows=0;uint64_t work=0;for(unsigned i=0;i<count;i++){rows+=t[i]->rows;work+=(uint64_t)t[i]->rows*t[i]->cols;}
+ GgGroup job={t,x,quant,y,count,dot};
+ if(gguf_parallel&&work>=65536&&rows>=64)gguf_parallel(rows,gguf_group_slice,&job);
+ else gguf_group_slice(&job,0,rows);
+}
 #ifdef AICORE_TEST_K
 int gguf_test_k(const GgTensor*t,const float*x,float*y,unsigned mode){
 #ifdef __aarch64__

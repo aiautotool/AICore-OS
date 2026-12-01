@@ -121,6 +121,13 @@ rest-test: all
 run-rest: all
 	qemu-system-x86_64 -machine pc -cpu max -m 64M -smp 1 -drive file=build/aicore.img,format=raw,if=ide,snapshot=on -display none -serial stdio -chardev socket,id=api,host=127.0.0.1,port=8080,server=on,wait=off -serial chardev:api -monitor none -no-reboot -nic none
 
+.PHONY: gguf-group-bench
+gguf-group-bench: | build
+	$(CC) -O2 -ffp-contract=off -Wall -Wextra $(INCLUDES) -Itools tools/gguf_group_bench.c ai/transformer/gguf.c ai/tensor/q8.c kernel/scheduler/pool.c -pthread -o build/gguf-group-bench
+	./build/gguf-group-bench 1
+	./build/gguf-group-bench 2
+	./build/gguf-group-bench 4
+
 .PHONY: smp-bench
 smp-bench: | build
 	$(CC) -O3 -Wall -Wextra $(INCLUDES) tools/smp_bench.c kernel/scheduler/pool.c ai/tensor/q8.c -pthread -o build/smp-bench

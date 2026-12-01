@@ -15,6 +15,7 @@ typedef void (*GgRowsFn)(void *,size_t,size_t);
 typedef void (*GgParallel)(size_t,GgRowsFn,void *);
 void gguf_set_parallel(GgParallel);
 void gguf_matvec_dispatch(const GgTensor*,const float*,float*,Dot32);
+void gguf_matvec_group(const GgTensor *const*,const float*,const Q8*,float *const*,unsigned,Dot32);
 const char *gguf_k_backend(Dot32);
 int gguf_decode(unsigned,const unsigned char*,float*);
 #endif

@@ -30,6 +30,11 @@ int main(void){
   for(unsigned y=0;y<height;y++)for(unsigned x=320;x<336;x++)assert(pixels[1+y*336+x]==0xdeadbeef);
   for(unsigned i=1+336*height;i<sizeof pixels/sizeof *pixels;i++)assert(pixels[i]==0xdeadbeef);
   h.fb_bytes=4;gop_dashboard(0,0,0);gop_put('X');assert(pixels[1]==color);
+  h.fb_bytes=336*height*4;h.fb=(uintptr_t)(pixels+1)+1;
+  gop_dashboard(0,0,0);gop_put('X');assert(pixels[1]==color);
+  h.fb=UINT64_MAX-3;gop_dashboard(0,0,0);gop_put('X');
+  h.fb=(uintptr_t)(pixels+1);h.fb_bytes=UINT64_MAX;
+  gop_dashboard(0,0,0);gop_put('X');assert(pixels[1]==color);
  }
  puts("PASS GOP guarded framebuffer RGB/BGR regression");
 }

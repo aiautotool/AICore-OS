@@ -43,3 +43,6 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 
 ### 2026-12-01 — CI acceptance wiring
 Push run 46587241013 on 21fcf4b completed successfully (BIOS/host suite, not GOP regression or OVMF graphics). Root cause of missing UEFI CI on v1.0: uefi-test.yml push branch filter omitted v1.0. Commit 70c844e adds v1.0, make gop-test, offline --empty --graphics acceptance and PPM artifact; existing model-bearing UEFI test retained. New CI pending verification; inspect actual jobs/logs and fix failures before claiming graphical acceptance. Native xHCI/HID/storage, Wi-Fi and HTTPS cache remain open; physical validation pending. No main/dev-latest promotion.
+
+### 2026-12-01 — graphical acceptance coverage
+f3bf75f adds network panel and visible white status glyph checks to actual QEMU screenshot acceptance, beyond background colors. Not executed in this run; PR-only workflow lookup cannot establish push CI outcome. Next: execute GOP host regression and offline graphics acceptance, then native xHCI/HID; physical validation pending. No main/dev-latest promotion.

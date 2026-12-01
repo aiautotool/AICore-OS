@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check GPT CRCs, redundant FAT, nested paths, bytes and PE/ELF handoff metadata."""
-import struct, sys, tempfile, zlib
+import struct, subprocess, sys, tempfile, zlib
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from uefi_usb import build
@@ -37,3 +37,24 @@ with tempfile.TemporaryDirectory() as td:
     except ValueError:pass
     else:raise AssertionError('overwrote image')
 print('PASS GPT primary/backup CRC, FAT copies, nested removable-media boot path, GGUF bytes, PE relocation/EFI subsystem, ELF entry, overwrite protection')
+
+# Exercise the public Makefile target, not merely the Python builder.
+with tempfile.TemporaryDirectory() as td:
+    out=Path(td)/'default.img'
+    subprocess.run(['make','usb-image',f'USB_IMAGE={out}'],check=True)
+    with out.open('rb') as f:
+        f.seek(2*512)
+        base=struct.unpack_from('<Q',f.read(128),32)[0]
+        f.seek(base*512)
+        b=f.read(512)
+        reserved=struct.unpack_from('<H',b,14)[0]
+        fat_n=struct.unpack_from('<I',b,36)[0]
+        f.seek((base+reserved+b[16]*fat_n)*512)
+        root=f.read(b[13]*512)
+        names=[]
+        for off in range(0,len(root),32):
+            d=root[off:off+32]
+            if d[0]==0:break
+            if d[0]!=0xe5:names.append(d[:11])
+        assert set(names)=={b'EFI        ',b'KERNEL  ELF'},names
+    print('PASS default make usb-image contains only EFI and kernel; no model or network opt-in')

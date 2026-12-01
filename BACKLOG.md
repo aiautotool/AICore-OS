@@ -27,3 +27,9 @@ User executed `make all uefi` and `python3 tests/uefi_vm_test.py --empty` in Cod
 
 ### P0 graphical USB boot acceptance (user requirement)
 Offline serial boot PASS is not full USB milestone acceptance. Require native UEFI GOP framebuffer desktop rendered by guest kernel, visible without network or host WebUI, with boot status, model status, network settings and input navigation. Validate framebuffer bounds/pixel format, native keyboard/mouse support, and capture actual QEMU graphical output (not a mockup). Preserve serial fallback. Physical display/input acceptance pending. Prioritize before Wi-Fi and Model Store completion.
+
+## 2026-12-02 — v1.2-polish P0 checkpoint
+
+- 36cf8a6: default `make usb-image` now aliases model-free image; model-bearing image requires explicit `usb-image-with-model`. Build and VM regression pending; no hardware PASS claimed.
+- Baseline 106908aa: CI run 46686212769 failed at low-address kernel harness (job 142780763099); job logs endpoint rejected by connector. Run 46686212857 succeeded. Investigate harness before promotion.
+- Next: regression test default image without GGUF/network, inspect harness source and failure, native xHCI/HID/storage. Physical validation and native HTTPS cache remain open. No main/dev-latest promotion.

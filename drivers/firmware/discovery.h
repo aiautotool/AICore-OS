@@ -29,4 +29,21 @@ static inline int pci_memory_bar_decode(uint32_t lo,uint32_t hi,uint64_t *base){
     *base=addr;
     return 1;
 }
+/* Decode xHCI register layout from capability values already read by a
+ * trusted MMIO mapper. No register access, DMA or controller writes here.
+ * Aperture must come from verified PCI resource sizing, not a guessed size. */
+typedef struct { uint32_t operational, doorbell, runtime; unsigned slots, ports, interrupters; } XhciLayout;
+static inline int xhci_layout_decode(uint64_t aperture,uint32_t cap,uint32_t hcs1,uint32_t dboff,uint32_t rtsoff,XhciLayout *out){
+    unsigned op=cap&255u, slots=hcs1&255u, ports=hcs1>>24, intr=(hcs1>>8)&2047u;
+    uint32_t db=dboff&~3u, rt=rtsoff&~31u;
+    uint64_t op_end=(uint64_t)op+0x400u+16u*ports;
+    uint64_t db_end=(uint64_t)db+4u*(slots+1u);
+    uint64_t rt_end=(uint64_t)rt+0x20u+32u*intr;
+    if(!out || op<0x20u || (op&3u) || !slots || !ports || !intr ||
+       cap==UINT32_MAX || hcs1==UINT32_MAX || (dboff&3u) || (rtsoff&31u) ||
+       db<op_end || rt<op_end || op_end>aperture || db_end>aperture || rt_end>aperture ||
+       ((uint64_t)db<rt_end && (uint64_t)rt<db_end))return 0;
+    *out=(XhciLayout){op,db,rt,slots,ports,intr};
+    return 1;
+}
 #endif

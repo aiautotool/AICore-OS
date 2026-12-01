@@ -56,3 +56,10 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - aa42288: UEFI run 46733141206 and BIOS run 46733141734 completed successfully; actual default USB image offline OVMF step passed. Prior 1e5c00e runs 46733116513 and 46733116491 also succeeded. No physical hardware claim.
 - fa1254cc / 46f3f15a: added read-only exact PCI class/subclass/programming-interface lookup (xHCI 0x0c0330), respects multifunction header and absent devices, rejects invalid arguments; reset enumeration state before rescan. No BAR writes, DMA or controller initialization yet. Pending build/CI and dedicated mock PCI tests.
 - Next: mock PCI class lookup tests, safe BAR decoding and mapped MMIO bounds, xHCI capability discovery and bounded reset/rings. Native HID/storage, internal disk non-write and physical validation remain open; Wi-Fi/HTTPS cache pending. No promotion.
+
+## 2026-12-02 — PCI memory BAR foundation
+
+- faf8932: runs 46742821551 and 46742821690 completed successfully; preceding discovery commits also passed four workflows. No dedicated PCI class mock acceptance yet.
+- 879a654: read-only memory BAR pair decoder, 32/64-bit, rejects I/O, reserved/unsupported types, unassigned base and null output. Does not establish aperture size or map MMIO.
+- 7d63322: platform suite adds 11 assertions. Isolated copied helper and assertions compiled locally with cc -std=c11 -Wall -Wextra -Werror and passed; full repository suite pending CI.
+- Next: verify CI, mock class discovery, establish trusted BAR aperture and MMIO mapping before xHCI capability access/reset; no DMA or physical acceptance yet. USB HID/storage, internal disk non-write, Wi-Fi and HTTPS cache remain open. No promotion.

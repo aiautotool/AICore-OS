@@ -37,3 +37,6 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 
 ### 2026-12-01 — GOP right-edge and partial-row correction
 88e74ff handles backspace before wrapping and scrolls only complete glyph rows, clearing the entire last row and residual pixels. 66d55a7 adds right-edge erase/retype regression across existing 116 configurations. Local git ls-remote failed DNS resolution for github.com; no local checkout or executed host/QEMU test. PR-filtered workflow lookup for previous checkpoint returned zero runs. Next: make gop-test and graphical offline QEMU acceptance in Codespaces; xHCI/HID/storage and physical validation pending. No main/dev-latest promotion.
+
+### 2026-12-01 — GOP malformed physical ranges
+45a3517 rejects unaligned framebuffer addresses and overflowing physical ranges before writes. b770ad9 adds malformed-range regression cases to all 116 configurations. PR-filtered CI lookup: []. Host execution and QEMU graphics remain pending; next execute make gop-test and graphical acceptance, then xHCI/HID. No physical acceptance or branch promotion.

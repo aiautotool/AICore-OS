@@ -14,6 +14,14 @@ int main(void){
   gop_dashboard(1,0,0);
   uint32_t color=format?0x17365b:0x5b3617;
   assert(pixels[1]==color);
+  unsigned top=height>=240?208:176;
+  for(unsigned i=0;i<26;i++)gop_put('A');
+  gop_put('\b');
+  for(unsigned y=top;y<top+16;y++)for(unsigned x=300;x<312;x++)assert(pixels[1+y*336+x]==0x101010);
+  assert(pixels[1+top*336+302]==0x101010);
+  gop_put('A');
+  assert(pixels[1+top*336+302]==0xeeeeee);
+  gop_put('\n');
   for(unsigned i=0;i<1000;i++){gop_put('A');gop_put('\n');}
   assert(pixels[1]==color);
   assert(pixels[1+52*336+12]==(format?0x14532d:0x2d5314));

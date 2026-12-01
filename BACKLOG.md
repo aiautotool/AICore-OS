@@ -34,3 +34,6 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 
 ### 2026-12-01 — guarded GOP regression
 8388d49 adds tests/gop_test.c; 4907cfd adds make gop-test. Covers 116 RGB/BGR height combinations, scroll, padding/canaries and invalid framebuffer size. Host execution and QEMU graphics pending; commit workflow lookup returned 0 PR-triggered runs (not evidence of no push CI). Next run execute host regression, fix failures, then QEMU graphics and xHCI/HID. Physical validation pending; main/dev-latest unchanged.
+
+### 2026-12-01 — GOP right-edge and partial-row correction
+88e74ff handles backspace before wrapping and scrolls only complete glyph rows, clearing the entire last row and residual pixels. 66d55a7 adds right-edge erase/retype regression across existing 116 configurations. Local git ls-remote failed DNS resolution for github.com; no local checkout or executed host/QEMU test. PR-filtered workflow lookup for previous checkpoint returned zero runs. Next: make gop-test and graphical offline QEMU acceptance in Codespaces; xHCI/HID/storage and physical validation pending. No main/dev-latest promotion.

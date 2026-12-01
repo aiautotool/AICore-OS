@@ -22,7 +22,7 @@ extern const char *rest_model_format(void),*rest_model_arch(void),*rest_model_na
 extern uint64_t storage_bytes(void),rest_model_source_bytes(void);
 extern int rest_model_source_available(void);
 static int mouse_x=-1,mouse_y,mouse_saved;static unsigned mouse_buttons;
-static uint32_t *wallpaper_cache;static unsigned cache_width,cache_height,cache_dim,cache_valid;
+static uint32_t *wallpaper_cache,*frame_buffer;static unsigned cache_width,cache_height,cache_dim,cache_valid,frame_width,frame_height;
 static int terminal_mode,terminal_started;static unsigned term_x,term_y,term_left,term_right,term_top,term_bottom;
 static void terminal_start(const UefiBoot*h);
 static void cursor_restore(const UefiBoot*h);static void cursor_draw(const UefiBoot*h);
@@ -190,9 +190,17 @@ static void about_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  panel(h,rx,350,rw,ht-395,0x584e9e,0x0d1936);title(h,rx+15,367,"Platform details");title(h,rx+15,404,"Architecture: x86_64");title(h,rx+15,435,"Boot: UEFI native");title(h,rx+15,466,"Kernel: freestanding");title(h,rx+15,497,"Model: GGUF / AQW subsets");title(h,rx+15,528,"Build metadata: unavailable");title(h,rx+15,559,"License: not specified in repository");
 }
 static void desktop_draw(void){
- const UefiBoot*h=uefi_boot;if(!valid(h))return;
+ const UefiBoot*display=uefi_boot;if(!valid(display))return;
+ unsigned w=display->width,ht=display->height;size_t screen_pixels=(size_t)w*ht;
+ if(!frame_buffer&&screen_pixels<=2097152&&kernel_heap_ready()){
+  frame_buffer=kmalloc(screen_pixels*sizeof(uint32_t));
+  if(frame_buffer){frame_width=w;frame_height=ht;}
+ }
+ int buffered=frame_buffer&&frame_width==w&&frame_height==ht;
+ UefiBoot surface=*display;
+ if(buffered){surface.fb=(uintptr_t)frame_buffer;surface.stride=w;surface.fb_bytes=screen_pixels*sizeof(uint32_t);}
+ const UefiBoot*h=&surface;
  mouse_saved=0;
- unsigned w=h->width,ht=h->height;
  /* Cache the rendered wallpaper: input and streamed chat redraws should not
     resample every pixel. Limit allocation and retain the low-memory fallback. */
  volatile uint32_t *fb=(void*)h->fb;
@@ -220,7 +228,7 @@ static void desktop_draw(void){
  const char*nav[]={"Home","AI Chat","Model Manager","Network","Settings","Terminal","About"};
  for(unsigned i=0;i<7;i++){unsigned yy=78+i*42;if(yy+30>=ht)break;if((int)i==screen)panel(h,20,yy-5,side-34,31,0x8265ef,0x243c76);icon(h,i<5?i:4,30,yy-2,0x91a9df);title(h,72,yy+2,nav[i]);}
  unsigned left=side+12, right=(w>1050&&screen!=3&&screen!=1&&screen!=2&&screen!=4&&screen!=5&&screen!=6)?235:0, area=w>left+right+24?w-left-right-24:0;
- if(area<120)return;
+ if(area<120)goto present;
  if(screen==5){}
  else if(screen==6&&area>=800&&ht>=650){about_page(h,left,area,ht);}
  else if(screen==1&&area>=800&&ht>=650){chat_page(h,left,area,ht);}
@@ -281,6 +289,8 @@ static void desktop_draw(void){
  }
 
  rect(h,0,ht-28,w,28,0x050c1b);title(h,12,ht-22,"UEFI NATIVE  X86 64");if(w>800)title(h,w-480,ht-22,"UP DOWN: MENU   T: TERMINAL   ESC: HOME");
+present:
+ if(buffered){volatile uint32_t*dst=(void*)display->fb;for(unsigned row=0;row<ht;row++)for(unsigned col=0;col<w;col++)dst[(uint64_t)row*display->stride+col]=frame_buffer[(size_t)row*w+col];}
 }
 static void terminal_start(const UefiBoot*h){
  screen=5;desktop_draw();unsigned left=(h->width>=800?225:135)+12,area=h->width>left+24?h->width-left-24:0;
@@ -294,13 +304,37 @@ static void terminal_start(const UefiBoot*h){
 }
 static void open_terminal(void){desktop=0;terminal_mode=1;terminal_started=0;gop_put(0);gop_put('a');gop_put('i');gop_put('>');gop_put(' ');if(mouse_x<0){mouse_x=(int)uefi_boot->width/2;mouse_y=(int)uefi_boot->height/2;}cursor_draw(uefi_boot);}
 void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;desktop_draw();}
+/* Update only chat content for keystrokes and streamed output. Preserve the
+   software cursor when it overlaps a dirty rectangle. */
+static void chat_update(int input){
+ const UefiBoot*h=uefi_boot;if(!desktop||screen!=1||!valid(h))return;
+ unsigned side=h->width>=800?225:135,left=side+12;
+ unsigned area=h->width>left+24?h->width-left-24:0,ht=h->height;
+ if(area<120||ht<260){desktop_draw();return;}
+ int redraw=mouse_saved;if(redraw)cursor_restore(h);
+ unsigned mainx=left,mainw=area;
+ int wide=area>=800&&ht>=650;
+ if(wide){mainx=left+170;mainw=area-370;}
+ if(input){
+  unsigned x=mainx+(wide?21:24),w=mainw-(wide?102:48),y=ht-100;
+  rect(h,x,y,w,32,0x182342);
+  const char*text=chat_len?chat_prompt:(wide?"Type a message...":"Type a message and press Enter");
+  unsigned width=0,start=0,n=0;while(text[n]){unsigned c=(unsigned char)text[n];width+=inter_advance[(c>=32&&c<=126?c:63)-32];n++;}
+  while(width>w-2&&start<n){unsigned c=(unsigned char)text[start++];width-=inter_advance[(c>=32&&c<=126?c:63)-32];}
+  title(h,x+2,ht-94,text+start);
+ }else{
+  unsigned y=wide?286:270,limit=ht-(wide?160:145);
+  if(limit>y){rect(h,mainx+(wide?14:16),y,mainw-(wide?28:32),limit-y,0x09152c);if(chat_answer[0]){title(h,mainx+(wide?22:20),wide?288:272,"AICore");wrapped(h,mainx+(wide?22:20),wide?316:298,mainw-(wide?44:40),limit,chat_answer);}}
+ }
+ if(redraw)cursor_draw(h);
+}
 /* Render output as it is generated; inference itself still runs synchronously. */
 static void chat_emit(const char *chunk){
  static unsigned used;
  if(!chunk){used=0;chat_answer[0]=0;return;}
  while(*chunk && used+1<sizeof chat_answer)chat_answer[used++]=*chunk++;
  chat_answer[used]=0;
- if(screen==1)desktop_draw();
+ if(screen==1)chat_update(0);
 }
 /* Return nonzero when the desktop consumed a key. T opens the real shell. */
 int gop_key(char c){
@@ -314,7 +348,7 @@ int gop_key(char c){
  if(c==9){if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
  if(c==27){screen=0;desktop_draw();return 1;}
  if(screen==1){
-  if(c==8){if(chat_len)chat_prompt[--chat_len]=0;desktop_draw();return 1;}
+  if(c==8){if(chat_len){chat_prompt[--chat_len]=0;chat_update(1);}return 1;}
   if(c=='\n'||c=='\r'){
    if(chat_len){chat_has_usage=0;unsigned i=0;while(i<chat_len){chat_last[i]=chat_prompt[i];i++;}chat_last[i]=0;chat_len=0;chat_prompt[0]=0;
     if(!rest_chat_ready()){const char*m="No compatible chat model loaded.";i=0;while((chat_answer[i]=m[i]))i++;}
@@ -324,7 +358,7 @@ int gop_key(char c){
      chat_busy=0;}
    }desktop_draw();return 1;
   }
-  if((unsigned char)c>=32&&(unsigned char)c<127&&chat_len+1<sizeof chat_prompt){chat_prompt[chat_len++]=c;chat_prompt[chat_len]=0;desktop_draw();}return 1;
+  if((unsigned char)c>=32&&(unsigned char)c<127&&chat_len+1<sizeof chat_prompt){chat_prompt[chat_len++]=c;chat_prompt[chat_len]=0;chat_update(1);}return 1;
  }
  if(screen==4&&(c=='b'||c=='B')&&settings_tab==0){dim_background=!dim_background;desktop_draw();return 1;}
  if(screen==4&&c>='1'&&c<='4'){settings_tab=c-'1';desktop_draw();return 1;}

@@ -54,6 +54,27 @@ with tempfile.TemporaryDirectory() as td:
     time.sleep(3);home=(ROOT/'build/uefi-gui-home.ppm').resolve()
     hmp('screendump '+str(home));hmp('sendkey down');time.sleep(4)
     chatshot=(ROOT/'build/uefi-gui-chat.ppm').resolve();hmp('screendump '+str(chatshot))
+    hmp('sendkey h');time.sleep(1)
+    typed=(ROOT/'build/uefi-gui-typed.ppm').resolve();hmp('screendump '+str(typed))
+    # A keystroke must affect only the input rectangle. This catches a return
+    # to full-screen painting, which causes visible flashing on real displays.
+    def ppm(path):
+     raw=path.read_bytes();magic,dimensions,maxval,pixels=raw.split(b'\n',3)
+     assert magic==b'P6' and maxval==b'255';w,h=map(int,dimensions.split())
+     assert len(pixels)==w*h*3;return w,h,pixels
+    w,ht,before=ppm(chatshot);w2,ht2,after=ppm(typed);assert (w,ht)==(w2,ht2)
+    side=225 if w>=800 else 135;left=side+12;area=w-left-24
+    mainx=left+170 if area>=800 and ht>=650 else left
+    mainw=area-370 if area>=800 and ht>=650 else area
+    x0=mainx+(21 if area>=800 and ht>=650 else 24)
+    width=mainw-(102 if area>=800 and ht>=650 else 48)
+    assert before!=after
+    for row in range(ht):
+     lo=(row*w+(x0 if ht-100<=row<ht-68 else 0))*3
+     hi=(row*w+(x0+width if ht-100<=row<ht-68 else 0))*3
+     end=(row+1)*w*3;start=row*w*3
+     assert before[start:lo]==after[start:lo] and before[hi:end]==after[hi:end],row
+    print('PASS typing changes only the chat input rectangle')
     hmp('sendkey esc');time.sleep(3);hmp('sendkey t');time.sleep(3)
     terminal=(ROOT/'build/uefi-gui-terminal.ppm').resolve();hmp('screendump '+str(terminal))
     for key in ('e','x','i','t','ret'):hmp('sendkey '+key)

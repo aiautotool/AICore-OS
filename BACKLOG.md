@@ -40,3 +40,6 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 
 ### 2026-12-01 — GOP malformed physical ranges
 45a3517 rejects unaligned framebuffer addresses and overflowing physical ranges before writes. b770ad9 adds malformed-range regression cases to all 116 configurations. PR-filtered CI lookup: []. Host execution and QEMU graphics remain pending; next execute make gop-test and graphical acceptance, then xHCI/HID. No physical acceptance or branch promotion.
+
+### 2026-12-01 — CI acceptance wiring
+Push run 46587241013 on 21fcf4b completed successfully (BIOS/host suite, not GOP regression or OVMF graphics). Root cause of missing UEFI CI on v1.0: uefi-test.yml push branch filter omitted v1.0. Commit 70c844e adds v1.0, make gop-test, offline --empty --graphics acceptance and PPM artifact; existing model-bearing UEFI test retained. New CI pending verification; inspect actual jobs/logs and fix failures before claiming graphical acceptance. Native xHCI/HID/storage, Wi-Fi and HTTPS cache remain open; physical validation pending. No main/dev-latest promotion.

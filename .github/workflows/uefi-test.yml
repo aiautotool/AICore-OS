@@ -1,7 +1,7 @@
 name: AICore UEFI USB acceptance
 on:
   push:
-    branches: [v0.13-bare-metal, v0.14-uefi-model-free, dev-latest]
+    branches: [v0.13-bare-metal, v0.14-uefi-model-free, v1.0, dev-latest]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,9 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf gcc binutils clang lld make python3-numpy
-      - run: make all uefi gguf-chat-test
+      - run: make all uefi gguf-chat-test gop-test
       - run: python3 tests/uefi_image_test.py
-      - run: python3 tests/uefi_vm_test.py --empty
+      - run: python3 tests/uefi_vm_test.py --empty --graphics
       - run: python3 tests/uefi_vm_test.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -23,3 +23,4 @@ jobs:
           path: |
             build/uefi-boot.log
             build/uefi-empty.log
+            build/uefi-dashboard.ppm

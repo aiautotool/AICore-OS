@@ -29,6 +29,23 @@ static inline int pci_memory_bar_decode(uint32_t lo,uint32_t hi,uint64_t *base){
     *base=addr;
     return 1;
 }
+/* Interpret a saved memory BAR and its sizing readback. Caller must obtain
+ * masks with decoding and bus mastering disabled, restore configuration,
+ * and establish exclusive ownership. This helper performs no PCI writes. */
+static inline int pci_memory_bar_aperture(uint32_t lo,uint32_t hi,uint32_t mask_lo,uint32_t mask_hi,uint64_t *base,uint64_t *size){
+    uint64_t addr;
+    if(!base || !size || base==size || !pci_memory_bar_decode(lo,hi,&addr))return 0;
+    if((mask_lo&15u)!=(lo&15u))return 0;
+    unsigned wide=((lo>>1)&3u)==2;
+    uint64_t mask=(uint64_t)(mask_lo&~15u);
+    if(wide)mask|=(uint64_t)mask_hi<<32;
+    else mask|=0xffffffff00000000ull;
+    uint64_t n=~mask+1;
+    if(!n || n<16 || (n&(n-1)) || (addr&(n-1)) ||
+       mask!=~(n-1) || addr>UINT64_MAX-(n-1))return 0;
+    if(!wide && (n>0x100000000ull || addr+n>0x100000000ull))return 0;
+    *base=addr;*size=n;return 1;
+}
 /* Decode xHCI register layout from capability values already read by a
  * trusted MMIO mapper. No register access, DMA or controller writes here.
  * Aperture must come from verified PCI resource sizing, not a guessed size. */

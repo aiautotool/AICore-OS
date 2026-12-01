@@ -33,3 +33,8 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - 36cf8a6: default `make usb-image` now aliases model-free image; model-bearing image requires explicit `usb-image-with-model`. Build and VM regression pending; no hardware PASS claimed.
 - Baseline 106908aa: CI run 46686212769 failed at low-address kernel harness (job 142780763099); job logs endpoint rejected by connector. Run 46686212857 succeeded. Investigate harness before promotion.
 - Next: regression test default image without GGUF/network, inspect harness source and failure, native xHCI/HID/storage. Physical validation and native HTTPS cache remain open. No main/dev-latest promotion.
+
+## 2026-12-02 — hosted harness repair
+
+- HEAD 1789a71: run 46698328210 success; run 46698328150 failure, job 142824477949 logs retrieved. REST 12 requests PASS; chat-test timed out reading embedded WebUI body. Kernel binary 144180 bytes exceeds harness copy of 131072 bytes by 13108 bytes. Image builder allows 384 sectors (196608 bytes). dc5f80c aligns hosted copy with image budget; likely truncation cause, pending CI confirmation. No timeout/assertion relaxation.
+- Next: inspect CI for dc5f80c and this checkpoint; if chat still fails inspect UART send backpressure and embedded page length. Then default USB offline regression and native xHCI/HID/storage. Physical validation pending. No main/dev-latest changes.

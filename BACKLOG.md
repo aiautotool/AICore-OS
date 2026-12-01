@@ -44,3 +44,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - HEAD 6ccb72c: runs 46708439296 (UEFI) and 46708439273 (BIOS) both succeeded; low-address harness, offline OVMF USB, model-bearing OVMF and native BIOS GGUF tests all passed. This confirms harness recovery in CI, not physical hardware acceptance.
 - 4bbacdf: regression invokes actual `make usb-image` and inspects FAT root for exactly EFI and KERNEL.ELF, excluding MODEL.GUF and NET.ON. Existing GPT/FAT and OVMF tests retained. New test pending CI; no local execution claimed.
 - Next: check regression CI; wire actual default image into offline VM acceptance, then native xHCI/HID/storage and physical validation. No main/dev-latest promotion.
+
+## 2026-12-02 — default artifact boot acceptance
+
+- HEAD caaad15: UEFI run 46721187573 and BIOS run 46721187246 both completed successfully; UEFI image regression and offline/model-bearing VM steps passed. Earlier regression commit 4bbacdf also passed both workflows (46721156362, 46721156317).
+- 1e5c00e: offline OVMF acceptance now invokes the actual public `make usb-image` target with a temporary output path, rather than constructing a separate image directly. Existing model-bearing fixture and offline no-NIC assertions preserved. Pending CI; no local QEMU or physical hardware execution claimed.
+- Next: verify new CI, inspect native xHCI/HID/storage code and implement bounded controller initialization/driver tests as applicable. Physical USB, internal disk non-write validation, Wi-Fi and native HTTPS persistent download remain open. No main/dev-latest promotion.

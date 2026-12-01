@@ -13,7 +13,7 @@ static const unsigned char font[36][7]={
  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
 static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
-static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background;static unsigned char dns_result[4];
+static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
 int gop_chat_cancelled(void){return chat_cancel;}
 static int chat_cancelled_by_user(void){return chat_cancel;}static unsigned chat_len,chat_input_tokens,chat_output_tokens,chat_has_usage;
@@ -146,6 +146,50 @@ static void chat_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  panel(h,statx,313,stats,142,0x594aa0,0x101936);title(h,statx+12,327,"Last request");if(chat_has_usage){p=ui_add(buf,"Input tokens: ");ui_num(p,chat_input_tokens);title(h,statx+12,360,buf);p=ui_add(buf,"Output tokens: ");ui_num(p,chat_output_tokens);title(h,statx+12,387,buf);}else title(h,statx+12,363,"No completed request");
  panel(h,statx,469,stats,118,0x315d9a,0x09152c);title(h,statx+12,485,"Generation speed");title(h,statx+12,518,"Unavailable");
 }
+/* Developer reference reflects the built-in native TCP implementation. */
+static void api_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
+ unsigned rightw=220,gap=12,mainw=area-rightw-gap,rx=left+mainw+gap;char buf[80],*p;
+ const char*tabs[]={"Overview","Endpoints","Examples","Security"};
+ icon(h,1,left+8,82,0x9b7cff);text_scaled(h,left+52,72,"AI API",2);title(h,left+52,112,"Native API reference and integration");
+ panel(h,left,145,mainw,47,0x304d87,0x0b1933);
+ for(unsigned i=0;i<4;i++){unsigned x=left+5+i*(mainw-10)/4,w=(mainw-10)/4;if(i==api_tab)panel(h,x,149,w-4,38,0x8265ef,0x243c76);title(h,x+8,157,tabs[i]);}
+ panel(h,left,208,mainw,ht>253?ht-253:1,0x345e9c,0x0a1832);
+ if(api_tab==0){
+  title(h,left+16,225,"Quick start");rect(h,left+1,253,mainw-2,1,0x29476f);
+  title(h,left+20,273,"1. Enable experimental network in the boot image");
+  title(h,left+20,302,"2. Connect over an isolated network");
+  if(network_ready){ip_line(h,left+20,335,"Guest IPv4: ",net_ip);title(h,left+20,363,"HTTP port: 8080");}
+  else {title(h,left+20,335,"Guest network is disabled or unavailable");title(h,left+20,363,"Build an image with --network to enable it");}
+  title(h,left+20,407,"3. POST /v1/chat/completions");title(h,left+20,436,"GGUF model ID: aicore-gguf");
+  title(h,left+20,476,"Guest localhost is not the host localhost.");title(h,left+20,502,"QEMU host access needs explicit port forwarding.");
+ }else if(api_tab==1){
+  title(h,left+16,225,"Available endpoints");rect(h,left+1,253,mainw-2,1,0x29476f);
+  title(h,left+20,274,"GET   /health                 Kernel and chat status");
+  title(h,left+20,308,"GET   /v1/models              Available model IDs");
+  title(h,left+20,342,"GET   /system/model           Active model details");
+  title(h,left+20,376,"POST  /v1/chat/completions    Chat and SSE");
+  title(h,left+20,410,"POST  /v1/token-completions   Token inference");
+  title(h,left+20,460,"Embeddings, audio and images: unavailable");
+ }else if(api_tab==2){
+  title(h,left+16,225,"Example: GGUF chat completion");rect(h,left+1,253,mainw-2,1,0x29476f);
+  title(h,left+20,275,"POST http://GUEST_IP:8080/v1/chat/completions");
+  title(h,left+20,305,"Content-Type: application/json");
+  title(h,left+20,345,"{ ");title(h,left+36,371,"\"model\": \"aicore-gguf\",");
+  title(h,left+36,397,"\"messages\": [{\"role\": \"user\",");
+  title(h,left+52,423,"\"content\": \"Hello\"}],");title(h,left+36,449,"\"max_tokens\": 8");title(h,left+20,475,"}");
+  title(h,left+20,517,"For streaming add: \"stream\": true");
+ }else{
+  title(h,left+16,225,"Network safety");rect(h,left+1,253,mainw-2,1,0x29476f);
+  title(h,left+20,275,"No authentication or API key is implemented.");
+  title(h,left+20,309,"No rate limiting is implemented.");
+  title(h,left+20,343,"Enable only on an isolated, trusted network.");
+  title(h,left+20,383,"HTTPS, SDKs and webhooks are unavailable.");
+  title(h,left+20,425,"Requests run synchronously on the kernel.");
+ }
+ panel(h,rx,145,rightw,140,0x7657bd,0x111d3b);title(h,rx+12,161,"Active model");title(h,rx+12,194,rest_qwen_context()?rest_model_name():"No model loaded");title(h,rx+12,223,rest_chat_ready()?"Chat ready":"Chat unavailable");
+ panel(h,rx,299,rightw,145,0x315d9a,0x09152c);title(h,rx+12,315,"API status");title(h,rx+12,347,network_ready?"HTTP enabled":"HTTP unavailable");title(h,rx+12,375,network_ready?"Port 8080":"Network disabled");title(h,rx+12,404,"Authentication: none");
+ panel(h,rx,458,rightw,145,0x584e9e,0x0d1936);title(h,rx+12,474,"Current context");p=ui_add(buf,"Context: ");ui_num(p,rest_qwen_context());title(h,rx+12,508,buf);title(h,rx+12,540,"Usage metrics: unavailable");title(h,rx+12,568,"Tab / 1-4: section");
+}
 static void model_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  unsigned rightw=260,gap=12,mainw=area-rightw-gap,rx=left+mainw+gap;char buf[80],*p;
  const char*tabs[]={"Library","Active","Import","Settings"};int active=rest_qwen_context()!=0,source=rest_model_source_available();
@@ -225,12 +269,14 @@ static void desktop_draw(void){
  rounded(h,0,0,w,54,18,0x071226);logo(h,18,8);title(h,62,9,"AICore OS v1.1");title(h,62,28,"Native AI Operating System");
  if(w>650)title(h,w-270,18,network_ready?(net_dhcp_ready()?"Ethernet: DHCP":"Ethernet: no DHCP"):"Ethernet unavailable");
  unsigned side=w>=800?225:135;panel(h,12,64,side-18,ht>96?ht-96:1,0x273a68,0x081329);
- const char*nav[]={"Home","AI Chat","Model Manager","Network","Settings","Terminal","About"};
- for(unsigned i=0;i<7;i++){unsigned yy=78+i*42;if(yy+30>=ht)break;if((int)i==screen)panel(h,20,yy-5,side-34,31,0x8265ef,0x243c76);icon(h,i<5?i:4,30,yy-2,0x91a9df);title(h,72,yy+2,nav[i]);}
- unsigned left=side+12, right=(w>1050&&screen!=3&&screen!=1&&screen!=2&&screen!=4&&screen!=5&&screen!=6)?235:0, area=w>left+right+24?w-left-right-24:0;
+ const char*nav[]={"Home","AI Chat","Model Manager","Network","Settings","Terminal","AI API","About"};
+ const unsigned nav_screen[]={0,1,2,3,4,5,7,6};
+ for(unsigned i=0;i<8;i++){unsigned yy=78+i*42;if(yy+30>=ht)break;if((int)nav_screen[i]==screen)panel(h,20,yy-5,side-34,31,0x8265ef,0x243c76);icon(h,i<5?i:4,30,yy-2,0x91a9df);title(h,72,yy+2,nav[i]);}
+ unsigned left=side+12, right=(w>1050&&screen!=3&&screen!=1&&screen!=2&&screen!=4&&screen!=5&&screen!=6&&screen!=7)?235:0, area=w>left+right+24?w-left-right-24:0;
  if(area<120)goto present;
  if(screen==5){}
  else if(screen==6&&area>=800&&ht>=650){about_page(h,left,area,ht);}
+ else if(screen==7&&area>=800&&ht>=650){api_page(h,left,area,ht);}
  else if(screen==1&&area>=800&&ht>=650){chat_page(h,left,area,ht);}
  else if(screen==2&&area>=800&&ht>=650){model_page(h,left,area,ht);}
  else if(screen==4&&area>=800&&ht>=650){settings_page(h,left,area,ht);}
@@ -246,7 +292,7 @@ static void desktop_draw(void){
   if(ht>390){panel(h,left,318,area,ht-363,0x315d9a,0x09152c);icon(h,1,left+16,335,0x9879ef);title(h,left+58,339,"AI Chat");rect(h,left+1,378,area-2,1,0x274f80);title(h,left+22,400,rest_qwen_context()?"Model loaded":"No model loaded");title(h,left+22,427,"Select AI Chat from menu");}
  }else{
   panel(h,left,132,area,ht>185?ht-185:1,0x315d9a,0x09152c);
-  title(h,left+16,151,nav[screen]);
+  title(h,left+16,151,screen==7?"AI API":screen==6?"About":nav[screen]);
   if(screen==1){
    if(chat_last[0]){title(h,left+20,193,"You");wrapped(h,left+20,219,area-40,ht-145,chat_last);}
    if(chat_answer[0]){title(h,left+20,272,"AICore");wrapped(h,left+20,298,area-40,ht-145,chat_answer);}
@@ -267,6 +313,7 @@ static void desktop_draw(void){
    }else title(h,left+16,260,"No PCI network-other device detected");
    title(h,left+16,288,"QEMU Ethernet does not expose nearby Wi-Fi networks");
   }
+  if(screen==7){title(h,left+16,193,"AI API: HTTP port 8080");title(h,left+16,220,network_ready?"Network enabled":"Network unavailable");title(h,left+16,247,"No authentication: isolated networks only");}
   if(screen==4){title(h,left+16,193,system_ok?"System ready":"SELFTEST FAILED");title(h,left+16,220,"UEFI NATIVE X86 64");}
  }
  }
@@ -341,11 +388,11 @@ int gop_key(char c){
  if(!desktop)return 0;
  if(chat_busy){
   if(c==27){chat_cancel=1;return 1;}
-  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,6};unsigned i=0;while(i<6&&pages[i]!=(unsigned)screen)i++;if(i==6)i=0;screen=pages[(i+(c==1?5:1))%6];desktop_draw();}
+  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,7,6};unsigned i=0;while(i<7&&pages[i]!=(unsigned)screen)i++;if(i==7)i=0;screen=pages[(i+(c==1?6:1))%7];desktop_draw();}
   return 1;
  }
- if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,6};unsigned i=0;while(i<6&&pages[i]!=(unsigned)screen)i++;if(i==6)i=0;screen=pages[(i+(c==1?5:1))%6];desktop_draw();return 1;}
- if(c==9){if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
+ if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,7,6};unsigned i=0;while(i<7&&pages[i]!=(unsigned)screen)i++;if(i==7)i=0;screen=pages[(i+(c==1?6:1))%7];desktop_draw();return 1;}
+ if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
  if(c==27){screen=0;desktop_draw();return 1;}
  if(screen==1){
   if(c==8){if(chat_len){chat_prompt[--chat_len]=0;chat_update(1);}return 1;}
@@ -360,6 +407,7 @@ int gop_key(char c){
   }
   if((unsigned char)c>=32&&(unsigned char)c<127&&chat_len+1<sizeof chat_prompt){chat_prompt[chat_len++]=c;chat_prompt[chat_len]=0;chat_update(1);}return 1;
  }
+ if(screen==7&&c>='1'&&c<='4'){api_tab=c-'1';desktop_draw();return 1;}
  if(screen==4&&(c=='b'||c=='B')&&settings_tab==0){dim_background=!dim_background;desktop_draw();return 1;}
  if(screen==4&&c>='1'&&c<='4'){settings_tab=c-'1';desktop_draw();return 1;}
  if(screen==3&&(c=='d'||c=='D')){network_dns_test();desktop_draw();return 1;}
@@ -381,7 +429,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
  if(chat_busy){
   if((buttons&1)&&!(mouse_buttons&1)){
    unsigned side=h->width>=800?225:135;
-   if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+7*42){int target=(mouse_y-73)/42;if(target!=5){screen=target;desktop_draw();}}
+   if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42){int target=(mouse_y-73)/42;if(target!=5){screen=target==6?7:target==7?6:target;desktop_draw();}}
    else if(screen==1&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24,mainx=left+170,mainw=area-160-190-20;if(mouse_x>=(int)(mainx+mainw-65)&&mouse_x<(int)(mainx+mainw-12)&&mouse_y>=(int)h->height-105&&mouse_y<(int)h->height-63)chat_cancel=1;}
   }
   mouse_buttons=buttons;cursor_draw(h);return;
@@ -389,8 +437,11 @@ void gop_mouse(int dx,int dy,unsigned buttons){
  if((buttons&1)&&!(mouse_buttons&1)){
   unsigned side=h->width>=800?225:135;int selected=-1;
   if(terminal_mode){
-   if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+7*42){int target=(mouse_y-73)/42;if(target!=5){terminal_mode=0;desktop=1;screen=target;input_epoch++;mouse_saved=0;desktop_draw();}}
+   if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42){int target=(mouse_y-73)/42;if(target!=5){terminal_mode=0;desktop=1;screen=target==6?7:target==7?6:target;input_epoch++;mouse_saved=0;desktop_draw();}}
    mouse_buttons=buttons;cursor_draw(h);return;
+  }
+  if(screen==7&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24,mainw=area-232;
+   if(mouse_y>=149&&mouse_y<187&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+mainw-5)){api_tab=((unsigned)mouse_x-left-5)/((mainw-10)/4);if(api_tab>3)api_tab=3;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
   }
   if(screen==4&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24;
    if(mouse_y>=150&&mouse_y<192&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+area-5)){settings_tab=((unsigned)mouse_x-left-5)/((area-10)/4);if(settings_tab>3)settings_tab=3;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
@@ -408,10 +459,10 @@ void gop_mouse(int dx,int dy,unsigned buttons){
    if(mouse_y>=149&&mouse_y<187&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+area-5)){network_tab=((unsigned)mouse_x-left-5)/((area-10)/4);if(network_tab>3)network_tab=3;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
    if(mouse_y>=606&&mouse_y<641&&mouse_x>=(int)(right+20)&&mouse_x<(int)(right+190)){network_dns_test();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
   }
-  if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+7*42)selected=(mouse_y-73)/42;
+  if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42)selected=(mouse_y-73)/42;
   else if(screen==0&&mouse_y>=150&&mouse_y<300){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=120&&mouse_x>=(int)left&&mouse_x<(int)(left+area)){unsigned cw=(area-24)/4,col=((unsigned)mouse_x-left)/(cw+8);if(col<4)selected=(int)col+1;}}
   if(selected==5){open_terminal();mouse_buttons=buttons;return;}
-  if(selected>=0&&selected<=6){screen=selected;mouse_saved=0;desktop_draw();}
+  if(selected>=0&&selected<=7){screen=selected==6?7:selected==7?6:selected;mouse_saved=0;desktop_draw();}
  }
  mouse_buttons=buttons;cursor_draw(h);
 }

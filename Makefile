@@ -42,6 +42,9 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 PLATFORM_OBJ = build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
+build/gop_stub.o: drivers/console/gop_stub.c | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | build
 	$(CC) $(CFLAGS) -mgeneral-regs-only -Os -c $< -o $@
 build/interrupt_asm.o: arch/x86_64/interrupt.S | build
@@ -70,8 +73,8 @@ build/udp.o: net/udp.c net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/netconfig.o: net/config.c net/config.h net/udp.h net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/link.ld
-	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
+build/kernel.elf: build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(BIOS_PLATFORM_OBJ) arch/x86_64/link.ld
+	$(LD) -m elf_x86_64 -T arch/x86_64/link.ld -o $@ build/entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(BIOS_PLATFORM_OBJ)
 build/kernel.bin: build/kernel.elf
 	$(OBJCOPY) -O binary $< $@
 build/aicore.img: build/boot.bin build/kernel.bin

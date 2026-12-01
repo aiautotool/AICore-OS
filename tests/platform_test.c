@@ -10,6 +10,20 @@ static void fixsum(unsigned char*p,unsigned n,unsigned off){p[off]=0;unsigned ch
 static unsigned char disk[2048];
 static int readblock(void*ctx,uint64_t lba,unsigned char*out){(void)ctx;if(lba>=4)return 0;memcpy(out,disk+lba*512,512);return 1;}
 int main(void){
+    uint64_t bar=0;
+    assert(pci_memory_bar_decode(0xfebf0000u,0xffffffffu,&bar)&&bar==0xfebf0000ull);
+    assert(pci_memory_bar_decode(0x1234500cu,2,&bar)&&bar==0x212345000ull);
+    assert(pci_memory_bar_decode(4,1,&bar)&&bar==0x100000000ull);
+    assert(!pci_memory_bar_decode(0x1001,0,&bar));
+    assert(!pci_memory_bar_decode(0x1002,0,&bar));
+    assert(!pci_memory_bar_decode(0x1006,0,&bar));
+    assert(!pci_memory_bar_decode(0xffffffffu,0,&bar));
+    assert(!pci_memory_bar_decode(0,0,&bar));
+    assert(!pci_memory_bar_decode(4,0,&bar));
+    assert(!pci_memory_bar_decode(0x1000,0,0));
+    assert(bar==0x100000000ull);
+    puts("PASS PCI memory BAR decoding (32/64-bit, invalid types, unassigned)");
+
     unsigned char rsdp[36]={0};memcpy(rsdp,"RSD PTR ",8);rsdp[15]=2;rsdp[16]=0x10;rsdp[20]=36;rsdp[24]=0x20;fixsum(rsdp,20,8);fixsum(rsdp,36,32);AcpiInfo a;assert(acpi_rsdp(rsdp,sizeof rsdp,&a)&&a.root==0x20&&a.revision==2);assert(!acpi_rsdp(rsdp,35,&a));rsdp[35]^=1;assert(!acpi_rsdp(rsdp,sizeof rsdp,&a));
     unsigned char sdt[40]={0};memcpy(sdt,"RSDT",4);sdt[4]=40;fixsum(sdt,40,9);unsigned len;assert(acpi_sdt(sdt,40,&len)&&len==40);assert(!acpi_sdt(sdt,39,&len));sdt[39]^=1;assert(!acpi_sdt(sdt,40,&len));
     unsigned char fdt[128]={0};be32(fdt,0xd00dfeed);be32(fdt+4,128);be32(fdt+8,56);be32(fdt+12,120);be32(fdt+16,40);be32(fdt+20,17);be32(fdt+24,16);be32(fdt+32,8);unsigned i=56;be32(fdt+i,1);i+=8;be32(fdt+i,1);i+=4;memcpy(fdt+i,"memory@0",9);i+=12;be32(fdt+i,2);i+=4;be32(fdt+i,1);i+=4;memcpy(fdt+i,"cpu@0",6);i+=8;be32(fdt+i,2);i+=4;be32(fdt+i,2);i+=4;be32(fdt+i,9);i+=4;be32(fdt+36,i-56);FdtInfo fi;assert(fdt_scan(fdt,128,&fi)&&fi.nodes==3&&fi.cpu_nodes==1&&fi.memory_nodes==1);assert(!fdt_scan(fdt,127,&fi));be32(fdt+i-4,2);assert(!fdt_scan(fdt,128,&fi));

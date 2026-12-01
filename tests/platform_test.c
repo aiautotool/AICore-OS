@@ -24,6 +24,20 @@ int main(void){
     assert(bar==0x100000000ull);
     puts("PASS PCI memory BAR decoding (32/64-bit, invalid types, unassigned)");
 
+    XhciLayout xl={0};
+    assert(xhci_layout_decode(0x4000,0x01000040,0x08000420,0x2000,0x1000,&xl));
+    assert(xl.operational==0x40 && xl.doorbell==0x2000 && xl.runtime==0x1000 && xl.slots==32 && xl.ports==8 && xl.interrupters==4);
+    assert(!xhci_layout_decode(0x2000,0x01000040,0x08000420,0x2000,0x1000,&xl));
+    assert(!xhci_layout_decode(0x4000,0x01000010,0x08000420,0x2000,0x1000,&xl));
+    assert(!xhci_layout_decode(0x4000,0x01000040,0x08000400,0x2000,0x1000,&xl));
+    assert(!xhci_layout_decode(0x4000,0x01000040,0x08000420,0x1000,0x1000,&xl));
+    assert(!xhci_layout_decode(0x4000,0x01000040,0x08000420,0x2001,0x1000,&xl));
+    assert(!xhci_layout_decode(0x4000,0x01000040,0x08000420,0x2000,0x1001,&xl));
+    assert(!xhci_layout_decode(0x4000,0x01000040,0x08000420,0x2000,0x1000,0));
+    assert(!xhci_layout_decode(0x4000,0x01000040,0x08000420,0xfffffffc,0x1000,&xl));
+    assert(xl.doorbell==0x2000);
+    puts("PASS xHCI capability layout bounds and overlap");
+
     unsigned char rsdp[36]={0};memcpy(rsdp,"RSD PTR ",8);rsdp[15]=2;rsdp[16]=0x10;rsdp[20]=36;rsdp[24]=0x20;fixsum(rsdp,20,8);fixsum(rsdp,36,32);AcpiInfo a;assert(acpi_rsdp(rsdp,sizeof rsdp,&a)&&a.root==0x20&&a.revision==2);assert(!acpi_rsdp(rsdp,35,&a));rsdp[35]^=1;assert(!acpi_rsdp(rsdp,sizeof rsdp,&a));
     unsigned char sdt[40]={0};memcpy(sdt,"RSDT",4);sdt[4]=40;fixsum(sdt,40,9);unsigned len;assert(acpi_sdt(sdt,40,&len)&&len==40);assert(!acpi_sdt(sdt,39,&len));sdt[39]^=1;assert(!acpi_sdt(sdt,40,&len));
     unsigned char fdt[128]={0};be32(fdt,0xd00dfeed);be32(fdt+4,128);be32(fdt+8,56);be32(fdt+12,120);be32(fdt+16,40);be32(fdt+20,17);be32(fdt+24,16);be32(fdt+32,8);unsigned i=56;be32(fdt+i,1);i+=8;be32(fdt+i,1);i+=4;memcpy(fdt+i,"memory@0",9);i+=12;be32(fdt+i,2);i+=4;be32(fdt+i,1);i+=4;memcpy(fdt+i,"cpu@0",6);i+=8;be32(fdt+i,2);i+=4;be32(fdt+i,2);i+=4;be32(fdt+i,9);i+=4;be32(fdt+36,i-56);FdtInfo fi;assert(fdt_scan(fdt,128,&fi)&&fi.nodes==3&&fi.cpu_nodes==1&&fi.memory_nodes==1);assert(!fdt_scan(fdt,127,&fi));be32(fdt+i-4,2);assert(!fdt_scan(fdt,128,&fi));

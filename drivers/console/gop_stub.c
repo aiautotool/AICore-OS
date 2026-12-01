@@ -5,3 +5,5 @@ int gop_key(char c){(void)c;return 0;}
 unsigned gop_input_epoch(void){return 0;}
 void gop_dashboard(int ok,int model,int network){(void)ok;(void)model;(void)network;}
 int gop_chat_cancelled(void){return 0;}
+
+void gop_status_poll(void){}

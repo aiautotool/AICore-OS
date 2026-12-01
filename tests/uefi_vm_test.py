@@ -69,7 +69,8 @@ with tempfile.TemporaryDirectory() as td:
     x0=mainx+(21 if area>=800 and ht>=650 else 24)
     width=mainw-(102 if area>=800 and ht>=650 else 48)
     assert before!=after
-    for row in range(ht):
+    assert any(before[(row*w+w-205)*3:(row*w+w-90)*3] != after[(row*w+w-205)*3:(row*w+w-90)*3] for row in range(4,50)), 'RTC clock did not update'
+    for row in range(54,ht):
      lo=(row*w+(x0 if ht-100<=row<ht-68 else 0))*3
      hi=(row*w+(x0+width if ht-100<=row<ht-68 else 0))*3
      end=(row+1)*w*3;start=row*w*3
@@ -81,7 +82,7 @@ with tempfile.TemporaryDirectory() as td:
     time.sleep(3);returned=(ROOT/'build/uefi-gui-return.ppm').resolve();hmp('screendump '+str(returned))
     for _ in range(5):hmp('sendkey down');time.sleep(.5)
     time.sleep(3);api=(ROOT/'build/uefi-gui-api.ppm').resolve();hmp('screendump '+str(api))
-    hmp('sendkey tab');time.sleep(3);api_endpoints=(ROOT/'build/uefi-gui-api-endpoints.ppm').resolve();hmp('screendump '+str(api_endpoints));monitor.close()
+    hmp('sendkey tab');time.sleep(3);api_endpoints=(ROOT/'build/uefi-gui-api-endpoints.ppm').resolve();hmp('screendump '+str(api_endpoints))
     assert api.is_file() and api_endpoints.is_file() and api.read_bytes()!=api_endpoints.read_bytes()
     print('PASS AI API keyboard navigation and tab switching; screenshots require visual inspection')
     assert all(p.is_file() for p in (home,chatshot,terminal,returned))
@@ -121,6 +122,16 @@ with tempfile.TemporaryDirectory() as td:
    again,_,_=request(port,'/v1/chat/completions',msg,timeout=30);assert again['choices'][0]['message']['content']=='AAAA',again
    print('PASS unload, reload and repeat inference from the same UEFI model')
    print(f'PASS actual OVMF USB boot, {a.cores} worker(s), DHCP, UEFI PMM/VMM, GGUF text chat and SSE')
+   if a.gui_screenshots:
+    # The QEMU-only power control requires a second click to confirm.
+    for _ in range(6): hmp('mouse_move 100 -63')
+    hmp('mouse_button 1');hmp('mouse_button 0')
+    hmp('mouse_button 1')
+    proc.wait(timeout=10)
+    assert proc.returncode==0, proc.returncode
+    monitor.close()
+    print('PASS QEMU power button with confirmation')
+
   finally:
    proc.terminate()
    try:proc.wait(timeout=5)

@@ -233,6 +233,51 @@ static void about_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  panel(h,rx,145,rw,190,0x345e9c,0x0a1832);title(h,rx+15,162,"System overview");title(h,rx+15,198,system_ok?"Boot selftests: pass":"Boot selftests: fail");p=ui_add(buf,"Managed RAM: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,rx+15,229,buf);p=ui_add(buf,"Free RAM: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,rx+15,260,buf);title(h,rx+15,291,network_ready?"Ethernet: initialized":"Ethernet: unavailable");
  panel(h,rx,350,rw,ht-395,0x584e9e,0x0d1936);title(h,rx+15,367,"Platform details");title(h,rx+15,404,"Architecture: x86_64");title(h,rx+15,435,"Boot: UEFI native");title(h,rx+15,466,"Kernel: freestanding");title(h,rx+15,497,"Model: GGUF / AQW subsets");title(h,rx+15,528,"Build metadata: unavailable");title(h,rx+15,559,"License: not specified in repository");
 }
+/* CMOS RTC is sampled twice around update-in-progress; never invent a time. */
+static unsigned char cmos(unsigned char reg){unsigned char v;__asm__ volatile("outb %0,$0x70"::"a"(reg):"memory");__asm__ volatile("inb $0x71,%0":"=a"(v));return v;}
+static unsigned bcd(unsigned v){return (v&15)+10*(v>>4);}
+static int rtc_time(unsigned *hour,unsigned *minute,unsigned *second){
+ for(unsigned attempt=0;attempt<4;attempt++){
+  if(cmos(0x0a)&0x80)continue;
+  unsigned s=cmos(0),m=cmos(2),h=cmos(4),mode=cmos(0x0b),s2=cmos(0);
+  if((cmos(0x0a)&0x80)||s!=s2)continue;
+  unsigned pm=h&0x80;h&=0x7f;if(!(mode&4)){s=bcd(s);m=bcd(m);h=bcd(h);}
+  if(!(mode&2)){if(h<1||h>12)continue;h=(h%12)+(pm?12:0);}
+  if(h>23||m>59||s>59)continue;
+  *hour=h;*minute=m;*second=s;return 1;
+ }return 0;
+}
+static int qemu_power_supported(void){
+ unsigned a,b,c,d;__asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(1),"c"(0));
+ if(!(c&(1u<<31)))return 0;
+ __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"a"(0x40000000),"c"(0));
+ return b==0x54474354&&c==0x43544743&&d==0x47435447; /* TCGTCGTCGTCG */
+}
+static unsigned power_confirm;
+static void status_draw(const UefiBoot*h){
+ unsigned w=h->width;if(w<900)return;char buf[80],*p;PmmStats mem=rest_memory_stats();
+ rect(h,w-670,4,666,46,0x071226);
+ title(h,w-660,16,network_ready?(net_dhcp_ready()?"LAN connected":"LAN no DHCP"):"LAN offline");
+ title(h,w-508,16,"CPU: --");
+ p=ui_add(buf,"RAM PMM ");p=ui_num(p,mem.usable>=mem.free?(mem.usable-mem.free)/1048576:0);p=ui_add(p,"/");p=ui_num(p,mem.usable/1048576);ui_add(p," MiB");title(h,w-405,16,buf);
+ unsigned hr,min,sec;if(rtc_time(&hr,&min,&sec)){char clock[]={ 'R','T','C',' ','0'+hr/10,'0'+hr%10,':','0'+min/10,'0'+min%10,':','0'+sec/10,'0'+sec%10,0};title(h,w-205,16,clock);}else title(h,w-205,16,"Clock --:--");
+ panel(h,w-90,7,82,37,qemu_power_supported()?0x805ee0:0x405073,0x172a4a);
+ title(h,w-81,16,power_confirm?"Confirm?":qemu_power_supported()?"Power":"No power");
+}
+void gop_status_poll(void){
+ const UefiBoot*h=uefi_boot;static uint64_t last;unsigned lo,hi;
+ if((!desktop&&!terminal_mode)||!valid(h)||h->width<900)return;
+ __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi));uint64_t now=((uint64_t)hi<<32)|lo;
+ if(last&&now-last<250000000ULL)return;
+ last=now;
+ static unsigned previous_sec=99,previous_min=99,previous_hour=99,previous_net=99,previous_confirm=99;
+ static uint64_t previous_free=~(uint64_t)0,previous_usable=~(uint64_t)0;
+ unsigned hr=99,min=99,sec=99;rtc_time(&hr,&min,&sec);PmmStats mem=rest_memory_stats();
+ unsigned net=network_ready?(net_dhcp_ready()?2:1):0;
+ if(sec==previous_sec&&min==previous_min&&hr==previous_hour&&net==previous_net&&power_confirm==previous_confirm&&mem.free==previous_free&&mem.usable==previous_usable)return;
+ previous_sec=sec;previous_min=min;previous_hour=hr;previous_net=net;previous_confirm=power_confirm;previous_free=mem.free;previous_usable=mem.usable;
+ int redraw=mouse_saved;if(redraw)cursor_restore(h);status_draw(h);if(redraw)cursor_draw(h);
+}
 static void desktop_draw(void){
  const UefiBoot*display=uefi_boot;if(!valid(display))return;
  unsigned w=display->width,ht=display->height;size_t screen_pixels=(size_t)w*ht;
@@ -267,7 +312,7 @@ static void desktop_draw(void){
  }
  if(cache_ok){cache_dim=dim_background;cache_valid=1;}
  rounded(h,0,0,w,54,18,0x071226);logo(h,18,8);title(h,62,9,"AICore OS v1.1");title(h,62,28,"Native AI Operating System");
- if(w>650)title(h,w-270,18,network_ready?(net_dhcp_ready()?"Ethernet: DHCP":"Ethernet: no DHCP"):"Ethernet unavailable");
+ if(w>=900)status_draw(h);else if(w>650)title(h,w-270,18,network_ready?(net_dhcp_ready()?"Ethernet: DHCP":"Ethernet: no DHCP"):"Ethernet unavailable");
  unsigned side=w>=800?225:135;panel(h,12,64,side-18,ht>96?ht-96:1,0x273a68,0x081329);
  const char*nav[]={"Home","AI Chat","Model Manager","Network","Settings","Terminal","AI API","About"};
  const unsigned nav_screen[]={0,1,2,3,4,5,7,6};
@@ -435,6 +480,11 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   mouse_buttons=buttons;cursor_draw(h);return;
  }
  if((buttons&1)&&!(mouse_buttons&1)){
+  if(h->width>=900&&mouse_y>=7&&mouse_y<44&&mouse_x>=(int)h->width-90&&mouse_x<(int)h->width-8){
+   if(qemu_power_supported()){if(power_confirm){unsigned short port=0x604,value=0x2000;__asm__ volatile("outw %0,%1"::"a"(value),"Nd"(port));power_confirm=0;}else power_confirm=1;status_draw(h);}
+   mouse_buttons=buttons;cursor_draw(h);return;
+  }
+  power_confirm=0;
   unsigned side=h->width>=800?225:135;int selected=-1;
   if(terminal_mode){
    if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42){int target=(mouse_y-73)/42;if(target!=5){terminal_mode=0;desktop=1;screen=target==6?7:target==7?6:target;input_epoch++;mouse_saved=0;desktop_draw();}}

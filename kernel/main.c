@@ -89,7 +89,7 @@ static char keyboard_poll(void){
  static const char upper[128]={ [2]=33,64,35,36,37,94,38,42,40,41,95,43, [26]=123,125, [39]=58,34,126, [43]=124, [51]=60,62,63 };
  char c=plain[k];if(c>='a'&&c<='z'){if((shift!=0)^caps)c-=32;}else if(shift&&upper[k])c=upper[k];return c;
 }
-static char get(void){for(;;){unsigned char s=inb(COM+5);if(s!=0xff&&(s&1))return (char)inb(COM);if(uefi_boot){char c=keyboard_poll();if(c){extern int gop_key(char);if(!gop_key(c))return c;}}nic_poll();tcp_service();if(!uefi_boot)rest_poll();__asm__ volatile("pause");}}
+static char get(void){for(;;){unsigned char s=inb(COM+5);if(s!=0xff&&(s&1))return (char)inb(COM);if(uefi_boot){extern void gop_status_poll(void);gop_status_poll();char c=keyboard_poll();if(c){extern int gop_key(char);if(!gop_key(c))return c;}}nic_poll();tcp_service();if(!uefi_boot)rest_poll();__asm__ volatile("pause");}}
 #endif
 /* Emergency output uses the architecture console. Unexpected exceptions halt. */
 static void hex64(uint64_t v){const char*h="0123456789abcdef";for(int i=60;i>=0;i-=4)put(h[(v>>i)&15]);}

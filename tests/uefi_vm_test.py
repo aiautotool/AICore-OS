@@ -8,12 +8,14 @@ from auto_vm_bench import request
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--empty', action='store_true', help='boot without a model or network')
 parser.add_argument('--cores', type=int, choices=range(1,9), default=1)
+parser.add_argument('--sparse-apic', action='store_true', help='use six CPUs with non-contiguous APIC IDs')
 parser.add_argument('--dns', action='store_true', help='also resolve a public hostname (requires host Internet)')
 parser.add_argument('--gui-screenshots', action='store_true', help='capture Home and Chat after PS/2 navigation')
 parser.add_argument('--firmware-code', type=Path)
 parser.add_argument('--firmware-vars', type=Path)
 a=parser.parse_args()
 if a.empty and a.dns: parser.error('--dns cannot be used with --empty')
+if a.sparse_apic and a.cores!=6: parser.error('--sparse-apic requires --cores 6')
 qemu=shutil.which('qemu-system-x86_64');assert qemu,'QEMU required'
 pairs=[(Path('/usr/share/OVMF/OVMF_CODE_4M.fd'),Path('/usr/share/OVMF/OVMF_VARS_4M.fd')),
        (Path('/usr/share/OVMF/OVMF_CODE.fd'),Path('/usr/share/OVMF/OVMF_VARS.fd')),
@@ -31,7 +33,7 @@ with tempfile.TemporaryDirectory() as td:
  build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,None if empty else 'build/qwen3-chat-fixture.gguf',not empty)
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
  log=Path('build/uefi-empty.log' if empty else 'build/uefi-boot.log')
- cmd=[qemu,'-machine','q35','-accel','tcg,thread=multi','-cpu','max','-m','256M','-smp',str(a.cores),'-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
+ cmd=[qemu,'-machine','q35','-accel','tcg,thread=multi','-cpu','max','-m','256M','-smp','6,sockets=2,cores=3,threads=1' if a.sparse_apic else str(a.cores),'-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']
  if a.gui_screenshots:
   i=cmd.index('-monitor');cmd[i+1]=f'unix:{d / "monitor.sock"},server=on,wait=off'
  if empty:
@@ -91,12 +93,15 @@ with tempfile.TemporaryDirectory() as td:
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial
-    print(f'PASS model-free offline UEFI USB boot with {a.cores} worker(s)')
+    if a.cores>1:assert 'AI topology: ACPI MADT (QEMU)' in serial,serial
+    print(f'PASS model-free offline UEFI USB boot with {a.cores} worker(s)'+(' and sparse APIC IDs' if a.sparse_apic else ''))
     sys.exit(0)
    h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==a.cores,h
+   if a.cores>1:assert 'AI topology: ACPI MADT (QEMU)' in log.read_text(errors='replace')
    m,_,_=request(port,'/system/memory');assert m['memory_source']=='uefi' and m['pmm_ready'] and m['vmm_ready'],m
    st,_,_=request(port,'/system/storage');assert st['driver']=='uefi-handoff' and st['model_from_disk'],st
-   hw,_,_=request(port,'/system/hardware');assert hw['nic_ready'] and hw['dhcp'],hw
+   hw,_,_=request(port,'/system/hardware');assert hw['nic_ready'] and hw['dhcp'],hw;assert hw['acpi_madt'] and hw['acpi_enabled_cpus']==a.cores and not hw['acpi_madt_truncated'],hw;assert hw['usb_xhci_controllers']>=1,hw
+   if a.sparse_apic:assert sorted(hw['acpi_cpu_apic_ids'])==[0,1,2,4,5,6],hw
    if a.dns:
     dns,_,_=request(port,'/system/dns?name=huggingface.co',timeout=20);assert dns.get('address'),dns
     print('PASS guest DHCP and external DNS:',dns['address'])

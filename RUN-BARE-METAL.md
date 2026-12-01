@@ -24,8 +24,8 @@ Use a spare USB stick and a trusted image writer (Rufus in DD mode or Etcher); c
 - UEFI PE32+ application with actual base relocation; reads ELF64 PT_LOAD segments via the boot device's Simple File System. Allocates the x86 kernel at 8 MiB; rejects bad ELF bounds and unsupported firmware paging mode rather than overwriting allocated firmware memory.
 - Reads an optional GGUF directly via firmware before `ExitBootServices` (up to FAT32 limit, contiguous loader allocation). It is pinned until reboot; unload releases metadata/tokenizer/workspace/KV, not firmware-loaded weight memory. Reload reuses pinned weights. This is not native xHCI or demand-paged model storage.
 - Captures the final firmware memory map and ACPI RSDP; retries invalid map keys; transfers via SysV ABI to a separate x86-64 entry point with its own stack, GDT, CR3, IDT and CPU state. Only conventional RAM is available to PMM, above 16 MiB and below 128 GiB. The firmware loader, kernel, map, page tables and model are excluded by descriptor type. Does not reclaim firmware boot services memory. 2 MiB identity map pages, 128 GiB ceiling, no 5-level paging or PCID. Heap uses a dedicated PDPT slot. No global W^X yet.
-- Uses current GOP RGB/BGR framebuffer for a simple uppercase ASCII log console, not a desktop or USB keyboard driver. COM1 serial shell if present. No COM2 REST on UEFI.
-- Validates ACPI RSDP and root table checksums; legacy PCI discovery. UEFI path deliberately uses one CPU worker and skips legacy PIT/PIC tests and AP trampoline. Native ACPI MADT/APIC/GIC multi-core and hardware-specific interrupt support remain pending.
+- Uses current GOP RGB/BGR framebuffer for a native desktop and PS/2 keyboard/mouse where available. COM1 serial shell remains available. USB HID is not implemented. No COM2 REST on UEFI.
+- Validates ACPI RSDP, root and MADT checksums and reports enabled CPU counts. PCI scanning counts xHCI controllers but does not operate them. On UEFI QEMU only, experimental AP startup uses MADT IDs, cross-checks fw_cfg and targets legacy xAPICs individually. The older BIOS path uses fw_cfg broadcast. Physical hardware startup remains unsupported.
 - Does not access internal disk through storage drivers on the UEFI path. It does not install the OS or write model data back to the USB.
 
 ## Experimental LAN access (opt-in, isolated network only)
@@ -42,6 +42,6 @@ python3 tests/uefi_image_test.py
 python3 tests/uefi_vm_test.py
 ```
 
-The latter boots OVMF from a GPT FAT32 **USB mass-storage device** using QEMU xHCI (firmware USB driver), no legacy BIOS or QEMU model RAM injection. It checks kernel selftests, UEFI memory source, model handoff, native TCP chat and SSE using a synthetic GGUF. This is not physical hardware evidence. On the local development environment QEMU/OVMF are unavailable; use CI results to establish actual VM acceptance.
+The latter boots OVMF from a GPT FAT32 **USB mass-storage device** using QEMU xHCI (firmware USB driver), no legacy BIOS or QEMU model RAM injection. It checks kernel selftests, UEFI memory source, model handoff, native TCP chat and SSE using a synthetic GGUF. This is not physical hardware evidence. QEMU/OVMF VM tests are not physical hardware acceptance.
 
 Remaining: relocatable kernel for firmware reserving the fixed base; native xHCI/USB storage and HID; physical NVMe/AHCI drivers; real Ethernet drivers; ACPI MADT/AP startup; secure boot, native API auth/TLS; qualified physical hardware and real model performance. UEFI images are unsigned and for isolated testing only.

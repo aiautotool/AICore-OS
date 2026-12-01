@@ -27,7 +27,7 @@ build/rest.o: services/http/rest.c net/tcp.h net/config.h build/webui_page.h ker
 	$(CC) $(CFLAGS) -Ibuild -Os -c $< -o $@
 build/pool.o: kernel/scheduler/pool.c kernel/scheduler/pool.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/smp.o: arch/x86_64/smp.c arch/smp.h kernel/scheduler/pool.h | build
+build/smp.o: arch/x86_64/smp.c arch/smp.h kernel/scheduler/pool.h drivers/firmware/discovery.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/ap.o: arch/x86_64/ap.S | build
 	$(CC) -m64 -c $< -o $@
@@ -41,8 +41,10 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
+build/hid_boot.o: drivers/usb/hid_boot.c drivers/usb/hid_boot.h | build
+	$(CC) $(CFLAGS) -Idrivers/usb -Os -c $< -o $@
 build/gop_stub.o: drivers/console/gop_stub.c | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/interrupt.o: kernel/interrupt/interrupt.c kernel/interrupt/interrupt.h | build
@@ -203,18 +205,22 @@ build/uefi_entry.o: arch/x86_64/uefi_entry.S | build
 build/uefi/kernel.elf: build/uefi_entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/uefi_link.ld
 	mkdir -p build/uefi
 	$(LD) -m elf_x86_64 -T arch/x86_64/uefi_link.ld -o $@ build/uefi_entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
-.PHONY: usb-image default-model usb-image-empty
+.PHONY: usb-image usb-image-with-model default-model usb-image-empty
 DEFAULT_MODEL := models/Qwen_Qwen3-0.6B-Q4_K_M.gguf
 USB_IMAGE ?= build/aicore-uefi.img
 default-model:
 	python3 tools/default_model.py
+# Default boot media is self-contained and works offline without model weights.
+# MODEL remains an explicit opt-in for a locally supplied file.
 usb-image: uefi
-	$(if $(MODEL),:,python3 tools/default_model.py)
-	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
+	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" $(if $(MODEL),--model "$(MODEL)",)
 usb-image-empty: uefi
 	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)"
+usb-image-with-model: uefi
+	$(if $(MODEL),:,python3 tools/default_model.py)
+	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
 
-build/gop.o: drivers/console/gop.c drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
+build/gop.o: drivers/console/gop.c drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Inet/wifi -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h
@@ -232,3 +238,8 @@ gguf-smp-test: | build
 	./build/gguf-smp-test 1
 	./build/gguf-smp-test 2
 	./build/gguf-smp-test 4
+
+.PHONY: usb-hid-test
+usb-hid-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Idrivers/usb tests/usb_hid_boot_test.c drivers/usb/hid_boot.c -o build/usb-hid-test
+	./build/usb-hid-test

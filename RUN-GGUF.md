@@ -58,6 +58,6 @@ See [RUN-UNIVERSAL.md](RUN-UNIVERSAL.md) for the new local Model Manager, native
 
 ## Default USB model
 
-`make usb-image` provisions Qwen3 0.6B Q4_K_M on the build host and puts it on the UEFI USB image as `MODEL.GUF`; the kernel attempts to load it at boot. The download is pinned to a Hugging Face revision and verified by size and SHA-256. Allow at least 2 GiB of guest RAM for this model. First-time image creation requires an Internet connection on the build host. This does not implement model downloads inside the guest.
+`make usb-image-with-model` provisions Qwen3 0.6B Q4_K_M on the build host and puts it on the UEFI USB image as `MODEL.GUF`; the kernel attempts to load it at boot. The download is pinned to a Hugging Face revision and verified by size and SHA-256. Allow at least 2 GiB of guest RAM for this model. First-time image creation requires an Internet connection on the build host. This does not implement model downloads inside the guest.
 
-Use `make usb-image MODEL=/path/to/model.gguf USB_IMAGE=build/custom.img` for a different model, or `make usb-image-empty USB_IMAGE=build/empty.img` for a model-free test image. Image creation refuses to overwrite an existing path. The default model and images are ignored by Git.
+Use `make usb-image MODEL=/path/to/model.gguf USB_IMAGE=build/custom.img` for a different model. `make usb-image` and `make usb-image-empty` produce a model-free boot image without a download. Image creation refuses to overwrite an existing path. The default model and images are ignored by Git.

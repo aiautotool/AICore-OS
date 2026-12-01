@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check GPT CRCs, redundant FAT, nested paths, bytes and PE/ELF handoff metadata."""
-import struct, sys, tempfile, zlib
+import struct, subprocess, sys, tempfile, zlib
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from uefi_usb import build
@@ -31,6 +31,20 @@ with tempfile.TemporaryDirectory() as td:
         for directory,name,path in [(bd,b'BOOTX64 EFI',efi),(root,b'KERNEL  ELF',kernel),(root,b'MODEL   GUF',model)]:
             c,n=entry(directory,name);assert chain(c)[:n]==path.read_bytes()
         assert entry(root,b'NET     ON ')==(0,0)
+    # Exercise the public Make target: its default must not download or embed
+    # a model, and must keep the unauthenticated network API disabled.
+    offline=Path(td)/'offline.img'
+    subprocess.run(['make','usb-image','MODEL=',f'USB_IMAGE={offline}'],check=True)
+    with offline.open('rb') as f:
+        f.seek(2*512);partition=f.read(128)
+        base=struct.unpack_from('<Q',partition,32)[0]
+        f.seek(base*512);bpb=f.read(512)
+        reserved=struct.unpack_from('<H',bpb,14)[0]
+        fat_sectors=struct.unpack_from('<I',bpb,36)[0]
+        root_lba=base+reserved+2*fat_sectors
+        f.seek(root_lba*512);root=f.read(bpb[13]*512)
+        names={root[i:i+11] for i in range(0,len(root),32) if root[i] not in (0,0xe5)}
+        assert b'KERNEL  ELF' in names and b'MODEL   GUF' not in names and b'NET     ON ' not in names
     pe=efi.read_bytes();off=struct.unpack_from('<I',pe,60)[0];assert pe[off:off+4]==b'PE\0\0';opt=off+24;assert struct.unpack_from('<H',pe,opt)[0]==0x20b and struct.unpack_from('<H',pe,opt+68)[0]==10;assert struct.unpack_from('<II',pe,opt+112+5*8)[1]>0
     el=kernel.read_bytes();assert el[:4]==b'\x7fELF' and struct.unpack_from('<Q',el,24)[0]==0x2000000
     try:build(efi,kernel,out)

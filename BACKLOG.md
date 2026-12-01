@@ -63,3 +63,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - 879a654: read-only memory BAR pair decoder, 32/64-bit, rejects I/O, reserved/unsupported types, unassigned base and null output. Does not establish aperture size or map MMIO.
 - 7d63322: platform suite adds 11 assertions. Isolated copied helper and assertions compiled locally with cc -std=c11 -Wall -Wextra -Werror and passed; full repository suite pending CI.
 - Next: verify CI, mock class discovery, establish trusted BAR aperture and MMIO mapping before xHCI capability access/reset; no DMA or physical acceptance yet. USB HID/storage, internal disk non-write, Wi-Fi and HTTPS cache remain open. No promotion.
+
+## 2026-12-02 — xHCI capability layout validation
+
+- c5900a4: UEFI run 46755344786 and BIOS run 46755344813 succeeded; four preceding BAR commits' workflows also succeeded (46755306012, 46755306027, 46755287293, 46755287439). UEFI job 143029247326 passed default offline and model-bearing VM steps.
+- d0ccfc7 / 10f8049e: pure xHCI capability layout decoder and 11 assertions in platform suite, checking operational/port, doorbell and runtime/interrupter ranges, alignment, overlap and overflow-safe bounds against a trusted aperture. No MMIO access or controller writes. Tests authored, not locally executed; CI pending.
+- Next: verify platform suite CI; mock PCI discovery and establish trusted BAR aperture and device-memory mapping (existing VMM is RAM heap only), then bounded xHCI reset and DMA rings. Native HID/storage, internal disk non-write, physical USB validation, Wi-Fi and HTTPS cache remain open. No promotion.

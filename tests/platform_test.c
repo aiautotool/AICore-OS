@@ -24,6 +24,19 @@ int main(void){
     assert(bar==0x100000000ull);
     puts("PASS PCI memory BAR decoding (32/64-bit, invalid types, unassigned)");
 
+    uint64_t base=0,size=0;
+    assert(pci_memory_bar_aperture(0xfebf0000u,0,0xffffc000u,0,&base,&size)&&base==0xfebf0000ull&&size==0x4000);
+    assert(pci_memory_bar_aperture(4,2,4,0xfffffffeu,&base,&size)&&base==0x200000000ull&&size==0x200000000ull);
+    assert(pci_memory_bar_aperture(0x10004,1,0xffff0004u,0xffffffffu,&base,&size)&&size==0x10000);
+    assert(!pci_memory_bar_aperture(0x1000,0,0xffffa000u,0,&base,&size));
+    assert(!pci_memory_bar_aperture(0x1000,0,0xffffc000u,0,&base,&size));
+    assert(!pci_memory_bar_aperture(0x1000,0,0xfffff004u,0,&base,&size));
+    assert(!pci_memory_bar_aperture(4,1,4,0,&base,&size));
+    assert(!pci_memory_bar_aperture(0x1000,0,0xfffff000u,0,&base,&base));
+    assert(!pci_memory_bar_aperture(0x1000,0,0xfffff000u,0,0,&size));
+    assert(base==0x100010000ull&&size==0x10000);
+    puts("PASS PCI memory BAR aperture sizing and rejection");
+
     XhciLayout xl={0};
     assert(xhci_layout_decode(0x4000,0x01000040,0x08000420,0x2000,0x1000,&xl));
     assert(xl.operational==0x40 && xl.doorbell==0x2000 && xl.runtime==0x1000 && xl.slots==32 && xl.ports==8 && xl.interrupters==4);

@@ -38,3 +38,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 
 - HEAD 1789a71: run 46698328210 success; run 46698328150 failure, job 142824477949 logs retrieved. REST 12 requests PASS; chat-test timed out reading embedded WebUI body. Kernel binary 144180 bytes exceeds harness copy of 131072 bytes by 13108 bytes. Image builder allows 384 sectors (196608 bytes). dc5f80c aligns hosted copy with image budget; likely truncation cause, pending CI confirmation. No timeout/assertion relaxation.
 - Next: inspect CI for dc5f80c and this checkpoint; if chat still fails inspect UART send backpressure and embedded page length. Then default USB offline regression and native xHCI/HID/storage. Physical validation pending. No main/dev-latest changes.
+
+## 2026-12-02 — harness CI recovery and default USB regression
+
+- HEAD 6ccb72c: runs 46708439296 (UEFI) and 46708439273 (BIOS) both succeeded; low-address harness, offline OVMF USB, model-bearing OVMF and native BIOS GGUF tests all passed. This confirms harness recovery in CI, not physical hardware acceptance.
+- 4bbacdf: regression invokes actual `make usb-image` and inspects FAT root for exactly EFI and KERNEL.ELF, excluding MODEL.GUF and NET.ON. Existing GPT/FAT and OVMF tests retained. New test pending CI; no local execution claimed.
+- Next: check regression CI; wire actual default image into offline VM acceptance, then native xHCI/HID/storage and physical validation. No main/dev-latest promotion.

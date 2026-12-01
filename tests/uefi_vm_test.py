@@ -28,7 +28,11 @@ assert code.is_file() and vars.is_file(),'firmware files do not exist'
 empty=a.empty
 with tempfile.TemporaryDirectory() as td:
  d=Path(td);img=d/'usb.img';v=d/'vars.fd';shutil.copyfile(vars,v)
- build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,None if empty else 'build/qwen3-chat-fixture.gguf',not empty)
+ if empty:
+  # Boot the exact public build target, not a separately constructed image.
+  subprocess.run(['make','usb-image',f'USB_IMAGE={img}'],check=True)
+ else:
+  build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,'build/qwen3-chat-fixture.gguf',True)
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
  log=Path('build/uefi-empty.log' if empty else 'build/uefi-boot.log')
  cmd=[qemu,'-machine','q35','-accel','tcg,thread=multi','-cpu','max','-m','256M','-smp',str(a.cores),'-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']

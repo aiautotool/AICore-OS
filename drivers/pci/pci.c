@@ -11,8 +11,23 @@ void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){out(0xc
 static HardwareInfo info;
 static unsigned char seen[256] __attribute__((unused));
 static unsigned char buses[256];static unsigned count;
-static void __attribute__((unused)) scan(void){count=1;buses[0]=0;seen[0]=1;for(unsigned k=0;k<count;k++){unsigned b=buses[k];for(unsigned d=0;d<32;d++){if((pci_read32(b,d,0,0)&0xffff)==0xffff)continue;unsigned nf=(pci_read32(b,d,0,0xc)&0x800000)?8:1;for(unsigned f=0;f<nf;f++){uint32_t id=pci_read32(b,d,f,0);if((id&0xffff)==0xffff)continue;uint32_t cl=pci_read32(b,d,f,8)>>16;info.pci_devices++;if((cl>>8)==1)info.storage++;if((cl>>8)==2)info.network++;if(cl==0x0604){unsigned sec=(pci_read32(b,d,f,0x18)>>8)&255;if(sec&&!seen[sec]&&count<256){seen[sec]=1;buses[count++]=sec;}}}}}}
+static void __attribute__((unused)) scan(void){info=(HardwareInfo){0};for(unsigned i=0;i<256;i++)seen[i]=0;count=1;buses[0]=0;seen[0]=1;for(unsigned k=0;k<count;k++){unsigned b=buses[k];for(unsigned d=0;d<32;d++){if((pci_read32(b,d,0,0)&0xffff)==0xffff)continue;unsigned nf=(pci_read32(b,d,0,0xc)&0x800000)?8:1;for(unsigned f=0;f<nf;f++){uint32_t id=pci_read32(b,d,f,0);if((id&0xffff)==0xffff)continue;uint32_t cl=pci_read32(b,d,f,8)>>16;info.pci_devices++;if((cl>>8)==1)info.storage++;if((cl>>8)==2)info.network++;if(cl==0x0604){unsigned sec=(pci_read32(b,d,f,0x18)>>8)&255;if(sec&&!seen[sec]&&count<256){seen[sec]=1;buses[count++]=sec;}}}}}}
 int pci_find(uint16_t vendor,uint16_t device,unsigned *b,unsigned *d,unsigned *f){for(unsigned k=0;k<count;k++)for(unsigned j=0;j<32;j++)for(unsigned z=0;z<8;z++){if(pci_read32(buses[k],j,z,0)==((uint32_t)device<<16|vendor)){*b=buses[k];*d=j;*f=z;return 1;}}return 0;}
+/* Read-only discovery: exact class/subclass/programming interface.
+ * Never enable bus mastering or touch BARs during enumeration. */
+int pci_find_class(uint32_t class_code,unsigned *b,unsigned *d,unsigned *f){
+ if(class_code>0xffffffu||!b||!d||!f)return 0;
+ for(unsigned k=0;k<count;k++)for(unsigned j=0;j<32;j++){
+  unsigned bus=buses[k];
+  if((pci_read32(bus,j,0,0)&0xffff)==0xffff)continue;
+  unsigned nf=(pci_read32(bus,j,0,0xc)&0x800000)?8:1;
+  for(unsigned z=0;z<nf;z++){
+   if((pci_read32(bus,j,z,0)&0xffff)==0xffff)continue;
+   if((pci_read32(bus,j,z,8)>>8)==class_code){*b=bus;*d=j;*f=z;return 1;}
+  }
+ }
+ return 0;
+}
 int pci_wireless_candidate(uint16_t *vendor,uint16_t *device){
  for(unsigned k=0;k<count;k++)for(unsigned d=0;d<32;d++)for(unsigned f=0;f<8;f++){
   uint32_t id=pci_read32(buses[k],d,f,0);if((id&0xffff)==0xffff)continue;

@@ -2,6 +2,7 @@
 #define REST_H
 #include <stddef.h>
 #include <stdint.h>
+#include "qwen.h"
 #define REST_CHAT_MAX_TOKENS 512u
 #define REST_CHAT_TEXT_CAP 32768u
 extern char rest_chat_text[REST_CHAT_TEXT_CAP];
@@ -11,6 +12,10 @@ int rest_selftest_ok(void);
 uint64_t rest_ticks(void);
 uint64_t rest_prefill(void);
 uint64_t rest_decode(void);
+void rest_profile_control(int enabled);
+int rest_profile_enabled(void);
+int rest_profile_valid(void);
+const QWProfile *rest_profile(void);
 void rest_init(void);
 void rest_poll(void);
 void rest_reset(void);

@@ -11,6 +11,11 @@ typedef struct {unsigned arch,dim,ff,heads,kv,hd,layers,vocab,context,window;flo
 int gguf_open(GgModel*,const void*,size_t);
 int gguf_row(const GgTensor*,unsigned,float*);
 void gguf_matvec(const GgTensor*,const float*,float*);
+/* Experimental Q4_K x Q8_0 activation; not used by inference dispatch.
+   Activation quantization changes results. Caller supplies cols/32 Q8 blocks. */
+int gguf_q4k_q8_matvec(const GgTensor*,const Q8*,float*,Dot32);
+/* Experimental Q4_K x Q8K-style activation, not enabled in inference. */
+int gguf_q4k_q8k_matvec(const GgTensor*,const Q8K*,float*,Dot32);
 typedef void (*GgRowsFn)(void *,size_t,size_t);
 typedef void (*GgParallel)(size_t,GgRowsFn,void *);
 void gguf_set_parallel(GgParallel);

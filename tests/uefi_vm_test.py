@@ -100,8 +100,24 @@ with tempfile.TemporaryDirectory() as td:
    if a.dns:
     dns,_,_=request(port,'/system/dns?name=huggingface.co',timeout=20);assert dns.get('address'),dns
     print('PASS guest DHCP and external DNS:',dns['address'])
+   profile,_,_=request(port,'/system/ai-profile');assert not profile['enabled'] and not profile['valid'],profile
+   def profile_toggle(action):
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+    try:
+     c.request('POST','/system/ai-profile/'+action,body=b'',headers={'Connection':'close'})
+     r=c.getresponse();assert r.status==200 and json.loads(r.read())['ok']
+    finally:c.close()
+    time.sleep(.5)
+   profile_toggle('enable')
    msg={'model':'aicore-gguf','messages':[{'role':'user','content':'AI là gì? 😀'}],'max_tokens':4}
    chat,_,_=request(port,'/v1/chat/completions',msg);assert chat['choices'][0]['message']['content']=='AAAA',chat
+   profile,_,_=request(port,'/system/ai-profile');assert profile['enabled'] and profile['valid'] and profile['steps']>0 and all(profile[k]>0 for k in ('qkv_ticks','attention_ticks','output_ticks','ffn_ticks','logits_ticks','prefill_ticks')),profile
+   profile_toggle('disable');profile,_,_=request(port,'/system/ai-profile');assert not profile['enabled'] and not profile['valid'] and profile['steps']==0,profile
+   profile_toggle('enable')
+   token_result,_,_=request(port,'/v1/token-completions',{'model':'aicore-gguf','tokens':[3,7],'max_tokens':2})
+   profile,_,_=request(port,'/system/ai-profile');assert profile['valid'] and profile['steps']==3 and profile['decode_ticks']>0,(profile,token_result)
+   profile_toggle('disable')
+   print('PASS opt-in chat and token inference phase profile and reset')
    c=http.client.HTTPConnection('127.0.0.1',port,timeout=30)
    try:
     c.request('POST','/v1/chat/completions',json.dumps(dict(msg,stream=True)),{'Content-Type':'application/json'});r=c.getresponse();assert r.status==200 and r.chunked;data=r.read();assert b'data: [DONE]' in data,data

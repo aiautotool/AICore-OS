@@ -253,12 +253,20 @@ unsigned a,d;__asm__ volatile("lfence; rdtsc; lfence":"=a"(a),"=d"(d)::"memory")
 #endif
 }
 static uint64_t last_prefill,last_decode;
+static QWProfile ai_profile;static int ai_profile_on,ai_profile_valid;
+void rest_profile_control(int enabled){ai_profile_on=enabled!=0;ai_profile_valid=0;ai_profile=(QWProfile){0};}
+int rest_profile_enabled(void){return ai_profile_on;}
+int rest_profile_valid(void){return ai_profile_valid;}
+const QWProfile *rest_profile(void){return &ai_profile;}
+static void profile_begin(void){if(ai_profile_on){ai_profile=(QWProfile){0};ai_profile_valid=0;qw_profile_attach(&live_state,&ai_profile,rest_ticks);}}
+static void profile_complete(void){if(ai_profile_on)ai_profile_valid=1;}
+
 unsigned rest_workers(void){return pool_count();}
 uint64_t rest_ticks(void){return ticks();}
 uint64_t rest_prefill(void){return last_prefill;}
 uint64_t rest_decode(void){return last_decode;}
 unsigned rest_qwen_context(void){return live_cap;}
-int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out){if(!live_cap||!n||!max||max>=live_cap||n>live_cap-max)return 0;for(unsigned i=0;i<n;i++)if(ids[i]>=live_model.c.vocab)return 0;if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot))return 0;uint64_t t=ticks();for(unsigned i=0;i<n;i++)if(!qw_step(&live_state,ids[i],i+1==n?live_logits:0))return 0;last_prefill=ticks()-t;t=ticks();for(unsigned i=0;i<max;i++){unsigned best=0;for(unsigned j=1;j<live_model.c.vocab;j++)if(live_logits[j]>live_logits[best])best=j;out[i]=best;if(i+1<max&&!qw_step(&live_state,best,live_logits))return 0;}last_decode=ticks()-t;return 1;}
+int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out){if(!live_cap||!n||!max||max>=live_cap||n>live_cap-max)return 0;for(unsigned i=0;i<n;i++)if(ids[i]>=live_model.c.vocab)return 0;if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot))return 0;profile_begin();uint64_t t=ticks();for(unsigned i=0;i<n;i++)if(!qw_step(&live_state,ids[i],i+1==n?live_logits:0))return 0;last_prefill=ticks()-t;t=ticks();for(unsigned i=0;i<max;i++){unsigned best=0;for(unsigned j=1;j<live_model.c.vocab;j++)if(live_logits[j]>live_logits[best])best=j;out[i]=best;if(i+1<max&&!qw_step(&live_state,best,live_logits))return 0;}last_decode=ticks()-t;profile_complete();return 1;}
 int rest_tiny(const char *prompt,unsigned max,char *out,size_t cap){unsigned ids[T]={0},n=1,w=0;char token[32];while(*prompt){while(*prompt==' ')prompt++;if(!*prompt)break;unsigned k=0;while(*prompt&&*prompt!=' '){if(k+1>=sizeof token)return 0;token[k++]=*prompt++;}token[k]=0;int id=ai_token(token);if(id<0||n>=T)return 0;ids[n++]=(unsigned)id;}if(n==1)return 0;while(max--){unsigned id=ai_next(ids,n);if(id==1)break;const char *v=vocab[id];if(w){if(w+1>=cap)return 0;out[w++]=' ';}while(*v){if(w+1>=cap)return 0;out[w++]=*v++;}if(n==T)break;ids[n++]=id;}out[w]=0;return 1;}
 
 const char *rest_tokenizer_kind(void){return !live_cap||!tokenizer.h?"none":tokenizer.kind==2?"sentencepiece-bpe":"byte-bpe";}
@@ -276,6 +284,7 @@ static int chat_run(const char *prompt,unsigned max,char *out,size_t cap,RestCha
  unsigned ids[128];TokDecoder decoder={{0},0};unsigned written=0;if(!rest_chat_ready()||!max||max>REST_CHAT_MAX_TOKENS||!cap)return 0;
  int n=tok_chat(&tokenizer,prompt,ids,128);if(n<=0||(unsigned)n+max>live_cap)return 0;
  if(!qw_init(&live_state,&live_model,live_cap,live_work,live_work_size,active_dot))return 0;
+ profile_begin();
 #ifndef __aarch64__
  if(interactive)live_state.yield=chat_input_yield;
 #else
@@ -293,7 +302,7 @@ static int chat_run(const char *prompt,unsigned max,char *out,size_t cap,RestCha
  }
  char *dst=out+written;int k=tok_decode_part(&tokenizer,&decoder,0,1,dst,(unsigned)(cap-written));if(k<0)return 0;
  if(emit&&k)emit(dst);
- last_decode=ticks()-t;*input=n;*output=count;return 1;
+ last_decode=ticks()-t;*input=n;*output=count;profile_complete();return 1;
 }
 int rest_chat(const char *prompt,unsigned max,char *out,size_t cap,unsigned *input,unsigned *output,int *stop){return chat_run(prompt,max,out,cap,0,input,output,stop,0);}
 int rest_chat_stream(const char *prompt,unsigned max,RestChatEmit emit,unsigned *input,unsigned *output,int *stop){return emit&&chat_run(prompt,max,rest_chat_text,REST_CHAT_TEXT_CAP,emit,input,output,stop,0);}

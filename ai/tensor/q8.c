@@ -36,6 +36,20 @@ __attribute__((target("avx2,avxvnni"))) int32_t dot_vnni(const int8_t*a,const in
 }
 #endif
 void q8_quantize(const float*x,Q8*out,size_t n){for(size_t b=0;b<n/32;b++){float m=0;for(int i=0;i<32;i++){float a=x[b*32+i];if(a<0)a=-a;if(a>m)m=a;}out[b].scale=float_half(m/127);float d=half_float(out[b].scale);for(int i=0;i<32;i++){float a=d>0?x[b*32+i]/d:0;if(a>127)a=127;if(a< -127)a=-127;out[b].v[i]=(int8_t)(a+(a>=0?0.5f:-0.5f));}}}
+int q8k_quantize(const float*x,Q8K*out,size_t n){
+ if(!x||!out||!n||n%256)return 0;
+ /* Reject NaN and infinity before any float-to-integer conversion. */
+ for(size_t i=0;i<n;i++){union{float f;uint32_t u;}v={.f=x[i]};if((v.u&0x7f800000u)==0x7f800000u)return 0;}
+ for(size_t b=0;b<n/256;b++){
+  float max=0;for(unsigned i=0;i<256;i++){float a=x[b*256+i];if(a<0)a=-a;if(a>max)max=a;}
+  float d=max/127.0f;out[b].scale=d;
+  for(unsigned g=0;g<16;g++){int sum=0;for(unsigned i=0;i<16;i++){
+   float a=d>0?x[b*256+g*16+i]/d:0;if(a>127)a=127;if(a< -127)a=-127;
+   int v=(int)(a+(a>=0?0.5f:-0.5f));out[b].v[g*16+i]=(int8_t)v;sum+=v;
+  }out[b].sums[g]=(int16_t)sum;}
+ }
+ return 1;
+}
 float q8_row(const Q8*w,const Q8*x,size_t n,Dot32 dot){float sum=0;for(size_t i=0;i<n;i++)sum+=(float)dot(w[i].v,x[i].v)*(half_float(w[i].scale)*half_float(x[i].scale));return sum;}
 /* Precompute activation scales and VNNI bias correction once per slice.
  * Bounded scratch (8 KiB) fits BSP and AP stacks. Preserve FP accumulation order. */

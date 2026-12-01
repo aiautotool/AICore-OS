@@ -48,6 +48,17 @@ for t,ex in zip([3,7,12,5],expected):
     assert lib.qw_step(state,t,out)
     assert np.array_equal(np.array(out),np.array(ex,dtype=np.float32))
 print('PASS selected CPU SIMD backend matches scalar full logits bit-exact')
+
+class Profile(C.Structure):
+    _fields_=[('qkv',C.c_uint64),('attention',C.c_uint64),('output',C.c_uint64),('ffn',C.c_uint64),('logits',C.c_uint64),('steps',C.c_uint)]
+lib.test_profile_attach.argtypes=[P,P]
+profile=Profile();assert lib.qw_init(state,model,8,work,size,C.cast(lib.dot_scalar,P));lib.test_profile_attach(state,C.byref(profile))
+for token,ex in zip([3,7,12,5],expected):
+    assert lib.qw_step(state,token,out)
+    assert np.array_equal(np.array(out),np.array(ex,dtype=np.float32))
+assert (profile.steps,profile.qkv,profile.attention,profile.output,profile.ffn,profile.logits)==(4,8,8,8,8,4),tuple(getattr(profile,n) for n,_ in profile._fields_)
+print('PASS opt-in phase profiler counts and full logits parity')
+
 # Exercise cached scales/correction on every supported backend, including -128
 # and half subnormals. Compare against independent per-row scalar execution.
 lib.q8_row.argtypes=[P,P,C.c_size_t,P];lib.q8_row.restype=C.c_float

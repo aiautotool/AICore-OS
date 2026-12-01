@@ -52,6 +52,67 @@ for typ in (12,13,14):
   if not lib.gguf_test_k(C.byref(tensor),x.ctypes.data,out.ctypes.data,mode):continue
   np.testing.assert_allclose(out,scalar,atol=3e-5,rtol=3e-5);elapsed=timed(lambda:lib.gguf_test_k(C.byref(tensor),x.ctypes.data,out.ctypes.data,mode));print(f'PASS K type={typ} {name}, {baseline/elapsed:.2f}x scalar (host microbenchmark 128x1024; not tokens/s)')
 
+# Experimental integer-dot path is opt-in and uses per-32 Q8_0 activations,
+# not GGML Q8_K. Verify its asymmetric correction independently.
+lib.gguf_q4k_q8_matvec.argtypes=[P,P,P,P];lib.gguf_q4k_q8_matvec.restype=C.c_int
+lib.q8_quantize.argtypes=[P,P,C.c_size_t];lib.host_dot.restype=P
+rows,cols=47,1024
+parts=[encode(12) for _ in range(rows*cols//256)]
+packed=b''.join(p[0] for p in parts);weights=np.concatenate([p[1] for p in parts]).reshape(rows,cols)
+data=C.create_string_buffer(b'X'+packed);tensor=Tensor(C.addressof(data)+1,12,cols,rows,len(packed)//rows)
+for kind in ('random','zero','extreme'):
+ x=rng.normal(0,1,cols).astype(np.float32) if kind=='random' else np.zeros(cols,np.float32)
+ quant=C.create_string_buffer((cols//32)*34)
+ if kind=='extreme':
+  # Full int8 range, including -128; per-block FP16 scale 1.
+  for block in range(cols//32):
+   chunk=S.pack('<H',0x3c00)+bytes([128 if (block+i)%2 else 127 for i in range(32)])
+   C.memmove(C.addressof(quant)+block*34,chunk,34)
+ else:lib.q8_quantize(x.ctypes.data,quant,cols)
+ blocks=np.frombuffer(quant.raw,dtype=np.uint8).reshape(-1,34)
+ scale=blocks[:,:2].copy().view('<f2').astype(np.float32)
+ xq=(blocks[:,2:].view(np.int8).astype(np.float32)*scale).ravel()
+ expected=weights@xq;out=np.zeros(rows,np.float32)
+ assert lib.gguf_q4k_q8_matvec(C.byref(tensor),quant,out.ctypes.data,C.cast(lib.dot_scalar,P))
+ np.testing.assert_allclose(out,expected,atol=0.003,rtol=2e-5)
+ simd=np.zeros_like(out);assert lib.gguf_q4k_q8_matvec(C.byref(tensor),quant,simd.ctypes.data,lib.host_dot())
+ np.testing.assert_array_equal(out,simd)
+ if kind=='random':
+  original=weights@x;err=np.max(np.abs(out-original));print(f'PASS experimental Q4_K x Q8_0, SIMD parity; max quantization error {err:.6f} on synthetic matrix')
+invalid=Tensor(tensor.data,13,cols,rows,tensor.stride)
+assert not lib.gguf_q4k_q8_matvec(C.byref(invalid),quant,out.ctypes.data,C.cast(lib.dot_scalar,P))
+print('PASS integer-dot asymmetric correction, zero/full-range activations and unsupported type rejection')
+
+# Q8K uses one float scale per 256 values and precomputed sums per 16.
+class Q8K(C.Structure):
+ _fields_=[('scale',C.c_float),('v',C.c_int8*256),('sums',C.c_int16*16)]
+assert C.sizeof(Q8K)==292
+lib.q8k_quantize.argtypes=[P,P,C.c_size_t];lib.q8k_quantize.restype=C.c_int
+lib.gguf_q4k_q8k_matvec.argtypes=[P,P,P,P];lib.gguf_q4k_q8k_matvec.restype=C.c_int
+for kind in ('random','zero','extreme'):
+ x=rng.normal(0,1,cols).astype(np.float32) if kind=='random' else np.zeros(cols,np.float32)
+ qk=(Q8K*(cols//256))()
+ if kind=='extreme':
+  for block in qk:
+   block.scale=1
+   for i in range(256):block.v[i]=-128 if i%2 else 127
+   for g in range(16):block.sums[g]=sum(block.v[g*16:g*16+16])
+ else:assert lib.q8k_quantize(x.ctypes.data,qk,cols)
+ xq=np.concatenate([np.array(list(b.v),dtype=np.float32)*b.scale for b in qk])
+ for b in qk:
+  assert list(b.sums)==[sum(b.v[g*16:g*16+16]) for g in range(16)]
+ expected=weights@xq;out=np.zeros(rows,np.float32)
+ assert lib.gguf_q4k_q8k_matvec(C.byref(tensor),qk,out.ctypes.data,C.cast(lib.dot_scalar,P))
+ np.testing.assert_allclose(out,expected,atol=0.003,rtol=2e-5)
+ simd=np.zeros_like(out);assert lib.gguf_q4k_q8k_matvec(C.byref(tensor),qk,simd.ctypes.data,lib.host_dot())
+ np.testing.assert_array_equal(out,simd)
+ if kind=='random':print(f'PASS experimental Q4_K x Q8K, SIMD parity; max synthetic quantization error {np.max(np.abs(out-weights@x)):.6f}')
+assert not lib.q8k_quantize(x.ctypes.data,qk,cols-1)
+x[0]=np.inf;assert not lib.q8k_quantize(x.ctypes.data,qk,cols)
+x[0]=np.nan;assert not lib.q8k_quantize(x.ctypes.data,qk,cols)
+assert not lib.gguf_q4k_q8k_matvec(C.byref(invalid),qk,out.ctypes.data,C.cast(lib.dot_scalar,P))
+print('PASS Q8K sums, full signed range, nonfinite rejection and asymmetric correction')
+
 def string(x):
  b=x.encode();return S.pack('<Q',len(b))+b
 

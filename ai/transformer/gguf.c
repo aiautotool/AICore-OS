@@ -23,6 +23,46 @@ int gguf_decode(unsigned t,const unsigned char*p,float*y){if(t==0){*y=f32(le32(p
  if(t==14){float d=half(p+208);for(unsigned g=0;g<2;g++)for(unsigned i=0;i<32;i++)for(unsigned j=0;j<4;j++){unsigned a=p[g*64+i+(j&1)*32],hi=p[128+g*32+i];int v=(int)(((a>>(4*(j>>1)))&15)|(((hi>>(2*j))&3)<<4))-32;unsigned k=g*128+j*32+i;y[k]=d*(int8_t)p[192+k/16]*v;}return 1;}return 0;}
 int gguf_row(const GgTensor*t,unsigned r,float*y){if(!t->data||r>=t->rows)return 0;unsigned b=block(t->type),s=bsize(t->type);const unsigned char*p=t->data+r*t->stride;for(unsigned i=0;i<t->cols;i+=b,p+=s)if(!gguf_decode(t->type,p,y+i))return 0;return 1;}
 void gguf_matvec(const GgTensor*t,const float*x,float*y){unsigned b=block(t->type),s=bsize(t->type);float tmp[256];for(unsigned r=0;r<t->rows;r++){const unsigned char*p=t->data+r*t->stride;float sum=0;for(unsigned i=0;i<t->cols;i+=b,p+=s){gguf_decode(t->type,p,tmp);for(unsigned j=0;j<b;j++)sum+=tmp[j]*x[i+j];}y[r]=sum;}}
+/* Experimental per-32 Q8_0 activation dot, not the GGML Q8_K layout.
+   Q4_K's asymmetric minimum requires the sum of activation values. */
+int gguf_q4k_q8_matvec(const GgTensor*t,const Q8*x,float*y,Dot32 dot){
+ if(!t||!x||!y||!dot||!t->data||t->type!=12||!t->cols||t->cols%256||t->stride<(size_t)(t->cols/256)*144)return 0;
+ for(unsigned r=0;r<t->rows;r++){
+  const unsigned char*p=t->data+(size_t)r*t->stride;float sum=0;
+  for(unsigned k=0;k<t->cols;k+=256,p+=144){
+   float d=half(p),m=half(p+2);const unsigned char*scales=p+4,*q=p+16;
+   for(unsigned j=0;j<8;j++){
+    unsigned sc=j<4?scales[j]&63:(scales[j+4]&15)|((scales[j-4]>>6)<<4);
+    unsigned mn=j<4?scales[j+4]&63:(scales[j+4]>>4)|((scales[j]>>6)<<4);
+    int8_t unpacked[32];int32_t sx=0;const Q8*a=&x[k/32+j];
+    for(unsigned i=0;i<32;i++){unpacked[i]=(int8_t)((q[(j/2)*32+i]>>(4*(j&1)))&15);sx+=a->v[i];}
+    sum+=half_float(a->scale)*(d*sc*dot(unpacked,a->v)-m*mn*sx);
+   }
+  }
+  y[r]=sum;
+ }
+ return 1;
+}
+/* Experimental block-256 Q8K variant. Per-16 activation sums are prepared
+   once, so the asymmetric Q4_K correction needs no per-row activation scan. */
+int gguf_q4k_q8k_matvec(const GgTensor*t,const Q8K*x,float*y,Dot32 dot){
+ if(!t||!x||!y||!dot||!t->data||t->type!=12||!t->cols||t->cols%256||t->stride<(size_t)(t->cols/256)*144)return 0;
+ for(unsigned r=0;r<t->rows;r++){
+  const unsigned char*p=t->data+(size_t)r*t->stride;float sum=0;
+  for(unsigned k=0;k<t->cols;k+=256,p+=144){
+   float d=half(p),m=half(p+2);const unsigned char*scales=p+4,*q=p+16;const Q8K*a=&x[k/256];
+   for(unsigned j=0;j<8;j++){
+    unsigned sc=j<4?scales[j]&63:(scales[j+4]&15)|((scales[j-4]>>6)<<4);
+    unsigned mn=j<4?scales[j+4]&63:(scales[j+4]>>4)|((scales[j]>>6)<<4);
+    int8_t unpacked[32];for(unsigned i=0;i<32;i++)unpacked[i]=(int8_t)((q[(j/2)*32+i]>>(4*(j&1)))&15);
+    int32_t sx=(int32_t)a->sums[2*j]+a->sums[2*j+1];
+    sum+=a->scale*(d*sc*dot(unpacked,a->v+j*32)-m*mn*sx);
+   }
+  }
+  y[r]=sum;
+ }
+ return 1;
+}
 /* Packed K-quant float activation kernels; weights stay compressed. */
 #define KERNEL(NAME,L,ATTR) \
 ATTR static void NAME(const GgTensor*t,const float*x,float*y){ \

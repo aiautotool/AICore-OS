@@ -1,108 +1,96 @@
-# AICore OS — v1.0 development preview
+# AICore OS
 
-A CPU-only, freestanding AI operating system for x86-64 and ARM64. The guest runs its own kernel, tensor engine, model parser, tokenizer, network stack and HTTP API without Linux, POSIX, libc or an external inference runtime. Host tools build, provision and test the guest.
+AICore OS là hệ điều hành AI đang phát triển, với kernel freestanding, bộ suy luận CPU và giao diện framebuffer native cho x86-64 UEFI. Kernel, tokenizer, xử lý GGUF và mạng chạy trong guest; không cần Linux làm hệ điều hành guest hoặc runtime suy luận bên ngoài.
 
-## Quick start
+**Trạng thái: bản thử nghiệm v1.2, chưa phải bản phát hành cho máy thật.** Giao diện hiện vẫn ghi `v1.1`; ảnh và tính năng bên dưới mô tả bản code thực tế, không phải thiết kế mẫu. Việc boot USB trên phần cứng x86 UEFI thật và đo hiệu năng CPU x86 thật chưa được xác nhận.
+
+## Giao diện native
+
+Ảnh được chụp trực tiếp từ QEMU/OVMF, kernel x86-64 UEFI, RAM 2 GiB và Qwen3 0.6B GGUF. Ethernet trong ảnh là card RTL8139 giả lập. Các mục chưa hỗ trợ được hiển thị rõ trên giao diện.
+
+| Home | AI Chat |
+| --- | --- |
+| ![Home](docs/screenshots/home.png) | ![AI Chat](docs/screenshots/chat.png) |
+| **Model Manager** | **Network** |
+| ![Model Manager](docs/screenshots/models.png) | ![Network](docs/screenshots/network.png) |
+| **System Settings** | **Terminal** |
+| ![System Settings](docs/screenshots/settings.png) | ![Terminal](docs/screenshots/terminal.png) |
+| **AI API** | **About** |
+| ![AI API](docs/screenshots/ai-api.png) | ![About](docs/screenshots/about.png) |
+
+Giao diện hỗ trợ bàn phím và chuột PS/2 thử nghiệm. Chọn mục bằng phím mũi tên hoặc chuột; `Esc` trở về Home, `T` mở Terminal và lệnh `exit` trở lại giao diện. Một số tab chỉ mô tả chức năng chưa có. Model Store, nhập đầy đủ Unicode, USB HID và lưu lịch sử chat chưa hoàn thiện.
+
+## Những gì đang có
+
+- **AI local:** suy luận GGUF dense trên CPU, Qwen3 0.6B Q4_K_M, tokenizer/chat, load và unload một nguồn model. Image có thể khởi động không cần model.
+- **Đa nhân thử nghiệm:** chia công việc GGUF trong QEMU; Q/K/V và gate/up được gom lượt phân công. Trên máy UEFI vật lý, phát hiện và khởi động nhiều nhân chưa được xác nhận.
+- **Mạng thử nghiệm:** RTL8139 Ethernet, DHCP và DNS trong QEMU; không có driver quét/kết nối Wi-Fi hoàn chỉnh hoặc tải model HTTPS native.
+- **API thử nghiệm:** HTTP cổng 8080, bao gồm `/health`, `/v1/models` và `/v1/chat/completions`. Mạng UEFI tắt mặc định. Khi bật, API guest **không có xác thực, TLS hay giới hạn truy cập**; chỉ dùng trên mạng thử nghiệm cách ly.
+- **Quan sát hệ thống:** đồng hồ RTC và RAM do kernel quản lý; phần trăm CPU chưa có số đo đáng tin cậy. Nút tắt nguồn hiện chỉ hỗ trợ QEMU TCG, không phải ACPI tổng quát.
+- **Profiler AI:** đo theo giai đoạn bằng bộ đếm thô, bật theo yêu cầu. Các kernel Q4_K integer dot mới là nguyên mẫu nghiên cứu, chưa dùng mặc định. Xem [hướng dẫn profiler](docs/AI-CPU-PROFILING.md).
+
+## Lấy mã nguồn
 
 ```sh
-git clone -b v1.0 https://github.com/aiautotool/AICore-OS.git
+git clone https://github.com/aiautotool/AICore-OS.git
 cd AICore-OS
 ```
 
-This branch is a development preview, not a production release. Keep the existing OS and backups. Three launch paths are available:
+## Build và chạy giao diện x86 UEFI trên Linux
 
-| Platform | Method | Status |
-|---|---|---|
-| Apple Silicon macOS | QEMU ARM64 / HVF | Native Mac validation pending |
-| Linux x86-64 / Linux VM | QEMU BIOS, KVM or TCG | Baseline TCG tested |
-| Physical x86-64 PC | UEFI USB | Experimental; physical boot unverified |
-
-## 1. macOS (Apple Silicon)
-
-Use a native ARM64 Terminal, with Git and Homebrew available.
-
-```sh
-./aicore.sh setup
-./aicore.sh rebuild --cores 4 --ram-gib 4
-./aicore.sh open
-```
-
-For graphical management, run:
-
-```sh
-./aicore.sh ui
-```
-
-Open Dev Control at http://127.0.0.1:8765 and guest WebUI at http://127.0.0.1:8080. Keep the control terminal open. Use Setup, Rebuild & Start, Status, Health, Logs and Stop. For a trusted local GGUF:
-
-```sh
-./aicore.sh rebuild --cores 4 --ram-gib 4 --payload /absolute/path/model.gguf
-./aicore.sh health
-./aicore.sh logs
-./aicore.sh stop
-```
-
-Alternatively put GGUF files in models/ and use Scan models/ in Dev Control. Choose RAM sufficient for weights, workspace and KV cache. HVF is the default; use --accel tcg for software emulation if needed. Do not assume HVF performance or compatibility before testing. Intel Macs are not covered by this ARM64 controller. Physical boot on Apple Silicon is unsupported. Initial model provisioning is host-side. See [Mac guide](RUN-MAC.md).
-
-Update & Rebuild follows dev-latest, not v1.0; that channel has not been promoted. To update the checked-out v1.0 branch, stop inference, ensure a clean working tree, then run git pull --ff-only and Rebuild & Start (local).
-
-## 2. Linux x86-64 / virtual machine
-
-On Debian/Ubuntu x86-64 (including a Linux development VM):
+Ví dụ cho Debian/Ubuntu x86-64. Các lệnh build dùng GCC/binutils x86; trên Apple Silicon cần môi trường build x86-64 phù hợp hoặc container.
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y git gcc binutils make clang lld python3 python3-venv python3-numpy qemu-system-x86 ovmf
-make all
-python3 -m venv .venv
-. .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install 'transformers>=4.51,<5' numpy safetensors huggingface_hub tokenizers
-python tools/auto_serve.py --accel tcg --cores 4
+sudo apt-get install -y gcc binutils clang lld make python3 python3-numpy qemu-system-x86 ovmf
+
+make all uefi gguf-chat-test
+make usb-image
 ```
 
-Use --accel kvm instead only when /dev/kvm is available and accessible (nested virtualization may be unavailable in a VM). The host provisioner downloads the model; guest inference is native. Open http://127.0.0.1:8080 on the Linux host, or use a private SSH port forward from another computer. Do not publicly expose the guest or admin interface. Optional Docker route: docker compose up --build -d. This runs QEMU inside the host container, not Linux inside the AICore guest.
+`make usb-image` tải model Qwen3 0.6B về **máy build** nếu chưa có, kiểm tra kích thước và SHA-256, sau đó tạo `build/aicore-uefi.img`. Model không tự tải trong OS. Để khởi động offline không có model, dùng `make usb-image-empty`. Cả hai lệnh yêu cầu đường dẫn output chưa tồn tại; đổi tên bằng `USB_IMAGE=build/ten-moi.img` khi build lại.
 
-## 3. Bootable USB (x86-64 UEFI preview)
-
-Build on x86-64 Linux with the tools above:
+Ví dụ QEMU với OVMF 4 MiB trên Ubuntu; điều chỉnh đường dẫn firmware nếu bản phân phối dùng tên khác:
 
 ```sh
-make all uefi
-python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output build/aicore-usb.img
+cp /usr/share/OVMF/OVMF_VARS_4M.fd build/ovmf-vars.fd
+qemu-system-x86_64 \
+  -machine q35 -accel tcg,thread=multi -cpu max -m 2048 -smp 4 \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+  -drive if=pflash,format=raw,file=build/ovmf-vars.fd \
+  -device qemu-xhci,id=xhci \
+  -drive if=none,id=usbdisk,format=raw,file=build/aicore-uefi.img,snapshot=on \
+  -device usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1 \
+  -nic none -display gtk -serial stdio -no-reboot
 ```
 
-This creates a new GPT/FAT32 image without GGUF. Use a new output filename if one exists. Never supply a physical disk as the output path.
+Truyền `--network` cho `tools/uefi_usb.py` và gắn RTL8139/QEMU user network nếu cần thử Ethernet hoặc API. Điều này bật API không xác thực trong guest; hãy đọc [giới hạn mạng](docs/V1.2-HARDWARE-STATUS.md) trước khi dùng.
 
-1. Back up a spare USB stick: writing the image erases that stick.
-2. Use a trusted raw image writer such as Rufus (DD mode) or Etcher; verify the target device and capacity. Never select the internal OS disk.
-3. Reboot a spare x86-64 PC and select the UEFI USB entry in its one-time boot menu.
-4. The unsigned EFI application requires firmware that permits unsigned test applications. Do not weaken Secure Boot on managed or production machines.
-5. Inspect the framebuffer boot log or COM1 diagnostic console. No internal-disk installation is performed.
+## macOS Apple Silicon
 
-Model-free and offline boot are intended but not yet accepted. Native HTTPS download, persistent writable model cache, USB keyboard and native USB storage drivers are not finished. For a separate model preload diagnostic, add --model /absolute/path/model.gguf and choose a different output filename; the FAT32 file must be below 4 GiB. Network remains disabled by default on UEFI. See [bare-metal guide](RUN-BARE-METAL.md) for limitations and OVMF testing.
-
-## Features and acceptance
-
-- BIOS x86-64 and ARM64 QEMU boot; experimental x86 UEFI.
-- PMM/VMM, SMP Q8 worker pool, native GGUF v3 dense inference; F32/F16/Q8_0/Q4_K/Q5_K/Q6_K. K-quant AVX2/AVX-512/NEON with scalar fallback; K-quant SMP and I8MM pending.
-- Qwen3 BPE text chat and SSE; limited raw SentencePiece score-BPE; Llama/Mistral/Gemma inference subsets, not general chat compatibility.
-- Local model manager, load/unload, VFS, ATA bulk reads, VirtIO Block and experimental NVMe.
-- Native IPv4, DHCP, DNS, UDP, single-connection TCP/HTTP, WebUI. Outbound TCP handshake code exists but is not yet integrated or tested.
-- Host Dev Control and optional authenticated Public API gateway. No public service enabled by default; guest HTTP is not TLS.
-
-Baseline real Qwen3 Q4_K_M x86 TCG: 0.6B, 1.7B, 4B PASS; 8B timed out before TCP readiness. [CI evidence](https://github.com/aiautotool/AICore-OS/actions/runs/46209931404). ATA bulk fix and current v1.0 regression remain unverified. No verified physical boot, HVF benchmark or native HTTPS download.
-
-## Tests
+Bản Mac dùng bộ điều khiển chạy trên macOS và guest ARM64 qua QEMU/HVF; WebUI không phải giao diện GOP x86 trong các ảnh trên. Boot AICore trực tiếp trên phần cứng Apple Silicon chưa được hỗ trợ.
 
 ```sh
-make all gguf-test gguf-chat-test pmm-test vmm-test platform-test net-test storage-test
-make -f Makefile.arm64 arm64
-python3 tests/tcp_vm_test.py
-python3 tests/gguf_vm_test.py --arch x86_64
-make uefi
+./aicore.sh setup
+./aicore.sh rebuild --cores 4 --ram-gib 4 --payload /absolute/path/model.gguf
+./aicore.sh health
+./aicore.sh open
+```
+
+Dùng `./aicore.sh ui` để mở Mac Dev Control; nếu cổng 8080 đã bận, chỉ định cổng khác bằng `--port`. Xem [hướng dẫn Mac](RUN-MAC.md) để quản lý tiến trình và các giới hạn. Một lần chạy ARM64/HVF với Qwen3 0.6B đã qua health/self-test trên Mac; chưa có benchmark hiệu năng được nghiệm thu.
+
+## Image USB x86-64
+
+Image GPT/FAT32 tạo bằng `make usb-image` hoặc `make usb-image-empty` có thể được dùng làm đầu vào cho công cụ ghi ảnh raw như Rufus hoặc Balena Etcher. **Chưa xác nhận boot trên máy vật lý hoặc quy trình ghi bằng hai công cụ này.** Ghi image sẽ xóa dữ liệu USB; kiểm tra chính xác thiết bị trước khi ghi. Xem [hướng dẫn UEFI](RUN-BARE-METAL.md) và [trạng thái phần cứng](docs/V1.2-HARDWARE-STATUS.md).
+
+## Kiểm thử
+
+```sh
+make gguf-test gguf-chat-test gguf-smp-test
 python3 tests/uefi_image_test.py
-python3 tests/uefi_vm_test.py
+python3 tests/uefi_vm_test.py --empty
+python3 tests/uefi_vm_test.py --cores 4 --gui-screenshots
+make gguf-q4k-bench
 ```
 
-Host tests and TCG are functional evidence, not physical hardware benchmarks. See [universal engine](RUN-UNIVERSAL.md) for real model acceptance commands, [network](RUN-NET.md), [storage](RUN-STORAGE.md), [GGUF](RUN-GGUF.md), [backlog](BACKLOG.md) and [CI](https://github.com/aiautotool/AICore-OS/actions). Do not treat development code as fully validated.
+`uefi_vm_test.py` cần QEMU và OVMF; ảnh tạo trong `build/` cần được xem trực tiếp để đánh giá giao diện. Các benchmark tổng hợp và QEMU TCG không đại diện cho hiệu năng CPU x86 vật lý. Xem thêm [GGUF](RUN-GGUF.md), [mạng](RUN-NET.md) và [lưu trữ](RUN-STORAGE.md).

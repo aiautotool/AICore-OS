@@ -203,16 +203,18 @@ build/uefi_entry.o: arch/x86_64/uefi_entry.S | build
 build/uefi/kernel.elf: build/uefi_entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ) arch/x86_64/uefi_link.ld
 	mkdir -p build/uefi
 	$(LD) -m elf_x86_64 -T arch/x86_64/uefi_link.ld -o $@ build/uefi_entry.o build/kernel.o build/q8.o build/qwen.o build/gguf.o build/rest.o build/pool.o build/smp.o build/ap.o build/tokenizer.o build/gguf_tokenizer.o build/pmm.o build/physical.o build/vmm.o build/heap.o $(PLATFORM_OBJ)
-.PHONY: usb-image default-model usb-image-empty
+.PHONY: usb-image default-model usb-image-empty usb-image-with-model
 DEFAULT_MODEL := models/Qwen_Qwen3-0.6B-Q4_K_M.gguf
 USB_IMAGE ?= build/aicore-uefi.img
 default-model:
 	python3 tools/default_model.py
-usb-image: uefi
-	$(if $(MODEL),:,python3 tools/default_model.py)
-	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
+# Offline, model-free image is the default. MODEL is only used by the explicit opt-in target.
+usb-image: usb-image-empty
 usb-image-empty: uefi
 	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)"
+usb-image-with-model: uefi
+	$(if $(MODEL),:,python3 tools/default_model.py)
+	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
 
 build/gop.o: drivers/console/gop.c drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Inet/wifi -Os -c $< -o $@

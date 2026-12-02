@@ -81,3 +81,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - HEAD 1d95c5d: UEFI run 46774934411 and BIOS run 46774934410 jobs completed successfully; no open issues returned. Branch v1.3-hardware-foundation exists but is not selected without user confirmation.
 - c15cfe9: serialize x86 CF8/CFC address/data pairs with atomic spinlock and local interrupt masking, restore prior IF state, reject invalid BDF/register arguments. ARM stub unchanged. No BAR probing, DMA or MMIO mapping. Full build and CI pending; no local execution or physical validation claimed. NMI callers must not use this lock; audit any direct CF8/CFC accesses before claiming global serialization.
 - Next: audit direct configuration accesses, add mock tests and exclusive multi-register BAR sizing transaction (single-access lock alone is insufficient), then device MMIO mapping and bounded xHCI reset. Graphical USB acceptance, HID/storage, internal disk non-write, physical boot, Wi-Fi and HTTPS cache remain open. No promotion.
+
+## 2026-12-03 — BAR0 command-state hardening
+
+- Baseline 76e980d: UEFI run 46866213640 and BIOS run 46866213634 succeeded; no open issues returned. Branch 2.0 exists but not selected for this milestone.
+- 7f8442b: verify full PCI Command word before BAR sizing; attempt disabled state on failed Command restoration. A malfunctioning device may reject writes; failed probe must never bind or enable DMA. No local build or physical acceptance claimed; CI pending.
+- Next: mock configuration transaction tests (success, active DMA, rejected disable, failed BAR/Command restore, unchanged outputs), then trusted MMIO mapping and bounded xHCI reset. Physical USB, graphical/input/storage acceptance, Wi-Fi and native HTTPS persistent cache remain open. No main/dev-latest promotion.

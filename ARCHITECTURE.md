@@ -1,5 +1,7 @@
 # AICore OS source layout
 
+> Historical v0.7 migration record. Status statements below are superseded by the [current architecture audit](docs/architecture/SYSTEM_ARCHITECTURE.md) and [feature matrix](docs/roadmap/FEATURE_MATRIX.md).
+
 Layout-only migration from v0.7-arm64 (5f94f20). No new runtime features. The guest remains freestanding; host provisioning and QEMU are development tools.
 
 | Directory | Current implementation |

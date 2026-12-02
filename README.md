@@ -94,3 +94,7 @@ make gguf-q4k-bench
 ```
 
 `uefi_vm_test.py` cần QEMU và OVMF; ảnh tạo trong `build/` cần được xem trực tiếp để đánh giá giao diện. Các benchmark tổng hợp và QEMU TCG không đại diện cho hiệu năng CPU x86 vật lý. Xem thêm [GGUF](RUN-GGUF.md), [mạng](RUN-NET.md) và [lưu trữ](RUN-STORAGE.md).
+
+## Kiến trúc và trạng thái phát triển
+
+Xem [kiến trúc hiện tại](docs/architecture/SYSTEM_ARCHITECTURE.md), [ma trận chức năng](docs/roadmap/FEATURE_MATRIX.md), [lộ trình](docs/roadmap/MASTER_ROADMAP.md) và [trạng thái phiên phát triển](PROJECT_STATE.md). Các kết quả QEMU không thay thế kiểm thử phần cứng thật.

@@ -41,8 +41,10 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
+build/pci_reservation.o: drivers/pci/reservation.c drivers/pci/reservation.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/pci_config.o: drivers/pci/pci_config.c drivers/firmware/discovery.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/pci_resource.o: drivers/pci/resource.c drivers/pci/resource.h | build
@@ -257,3 +259,8 @@ pci-resource-test: | build
 pci-config-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -pthread -DAICORE_PCI_CONFIG_TEST -Idrivers/firmware tests/pci_config_test.c drivers/pci/pci_config.c -o build/pci-config-test
 	./build/pci-config-test
+
+.PHONY: pci-reservation-test
+pci-reservation-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -pthread -Idrivers/pci tests/pci_reservation_test.c drivers/pci/reservation.c -o build/pci-reservation-test
+	./build/pci-reservation-test

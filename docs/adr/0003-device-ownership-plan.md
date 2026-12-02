@@ -1,6 +1,6 @@
 # ADR 0003 (proposed): device ownership and quiescence
 
-Status: design only. There is no device ownership implementation and no authorization to size BARs or operate xHCI on this branch.
+Status: a standalone software reservation primitive is implemented. Existing drivers do not use it; device ownership, quiescence and authorization to size BARs or operate xHCI are not implemented.
 
 ## Context and problem
 
@@ -34,4 +34,4 @@ An honor-system `owned` boolean is rejected: it cannot prevent two owners or sta
 
 Before any BAR sizing is integrated: unit-test concurrent claims, stale generations, failed claim without side effects, reentrant operations, stop timeout, unplug during quiescence, and resource-release ordering using a mock device backend. Then test a dedicated QEMU device and failure injection with disposable media; physical devices require a named support matrix and recovery procedure. Prove the caller actually possesses a live handle immediately before hardware access and preserve decoding disabled on failed restoration. Independent security review and IOMMU integration are separate gates.
 
-Existing PCI functions and drivers remain unchanged by this ADR. Migrate one driver at a time behind the manager only after its stop/reset procedure is verified; retain the existing QEMU boot path until replacement passes. Rollback is to leave the manager unused and keep BAR probing disabled. No new interface or code in this document should be represented as implemented.
+The standalone `drivers/pci/reservation.c` primitive serializes reservations by BDF and rejects stale handles, but is not integrated with drivers and cannot authorize hardware access. It has no interrupt-context support, quiescence, DMA management or hotplug handling. Migrate one driver at a time only after its stop/reset procedure is verified; retain the existing QEMU boot path until replacement passes. Rollback is to leave the registry unused and keep BAR probing disabled.

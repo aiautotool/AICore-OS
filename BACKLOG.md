@@ -75,3 +75,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - HEAD 272825c: runs 46765182827 and 46765182938 succeeded; four preceding runs 46765162357, 46765162307, 46765155433, 46765155568 also succeeded. No open issues returned.
 - ad1f148 / 967be7e: pure saved BAR sizing-mask decoder and 10 assertions, including 64-bit aperture above 4 GiB, malformed mask, alignment, flags and unchanged outputs on failure. No live PCI writes or MMIO mapping. Tests authored, pending CI; no local execution claimed.
 - Next: mock PCI discovery, implement exclusive controller ownership and safe sizing transaction with restoration, device MMIO mapping with cache attributes and alias checks, then bounded reset/rings. Native HID/storage, internal disk non-write, physical USB, Wi-Fi and HTTPS cache remain open. No promotion.
+
+## 2026-12-02 — PCI configuration serialization
+
+- HEAD 1d95c5d: UEFI run 46774934411 and BIOS run 46774934410 jobs completed successfully; no open issues returned. Branch v1.3-hardware-foundation exists but is not selected without user confirmation.
+- c15cfe9: serialize x86 CF8/CFC address/data pairs with atomic spinlock and local interrupt masking, restore prior IF state, reject invalid BDF/register arguments. ARM stub unchanged. No BAR probing, DMA or MMIO mapping. Full build and CI pending; no local execution or physical validation claimed. NMI callers must not use this lock; audit any direct CF8/CFC accesses before claiming global serialization.
+- Next: audit direct configuration accesses, add mock tests and exclusive multi-register BAR sizing transaction (single-access lock alone is insufficient), then device MMIO mapping and bounded xHCI reset. Graphical USB acceptance, HID/storage, internal disk non-write, physical boot, Wi-Fi and HTTPS cache remain open. No promotion.

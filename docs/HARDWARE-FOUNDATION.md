@@ -13,4 +13,6 @@ Next engineering gates: validate and map the firmware-described LAPIC, design bo
 
 ## PCI resource validation
 
-`drivers/pci/resource.c` validates saved PCI BAR values, sizing masks and xHCI capability layouts without accessing hardware. See [ADR 0001](adr/0001-pci-resource-validation.md). No PCI configuration ownership, BAR sizing transaction, MMIO mapping or xHCI controller driver is implemented by this module. Configuration-port access on this branch is not yet serialized.
+`drivers/pci/resource.c` validates saved PCI BAR values, sizing masks and xHCI capability layouts without accessing hardware. See [ADR 0001](adr/0001-pci-resource-validation.md). No PCI configuration ownership, BAR sizing transaction, MMIO mapping or xHCI controller driver is implemented by this module. x86 PCI configuration address/data transactions now use an IRQ-saving spinlock; Command updates preserve the adjacent Status word. The lock does not provide device ownership or safe BAR probing. See [ADR 0002](adr/0002-pci-configuration-lock.md).
+
+The proposed ownership, quiescence and hotplug lifecycle is documented in [ADR 0003](adr/0003-device-ownership-plan.md). It is a design, not a runtime implementation.

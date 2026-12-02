@@ -1,13 +1,5 @@
 #include "discovery.h"
 #include "uefi_boot.h"
-#ifdef __aarch64__
-uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){(void)b;(void)d;(void)f;(void)r;return ~0u;}
-void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){(void)b;(void)d;(void)f;(void)r;(void)v;}
-#else
-static void out(uint16_t p,uint32_t v){__asm__ volatile("outl %0,%1"::"a"(v),"Nd"(p));}
-uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|(r&0xfc));uint32_t v;__asm__ volatile("inl %1,%0":"=a"(v):"Nd"((uint16_t)0xcfc));return v;}
-void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|(r&0xfc));out(0xcfc,v);}
-#endif
 static HardwareInfo info;
 static AcpiMadt discovered_madt;
 int hardware_acpi_madt(AcpiMadt*out){if(!out||!info.madt)return 0;*out=discovered_madt;return 1;}

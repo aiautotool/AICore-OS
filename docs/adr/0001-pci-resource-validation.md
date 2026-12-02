@@ -13,7 +13,7 @@ No runtime caller is added. The functions are validation primitives, not control
 ## Alternatives and trade-offs
 
 - Merge the other branch wholesale: rejected because the branches diverged and contain unrelated boot, GUI and SMP work.
-- Import BAR sizing now: deferred because software-enforced exclusive ownership and quiescence do not exist. PCI config I/O on this branch is not yet serialized; enabling concurrent access requires its own design and tests.
+- Import BAR sizing now: deferred because software-enforced exclusive ownership and quiescence do not exist. At the time of this decision PCI config I/O was not serialized; [ADR 0002](0002-pci-configuration-lock.md) subsequently added a configuration transaction lock. Ownership and quiescence are still not implemented.
 - Do nothing: would delay deterministic bounds tests that do not access hardware.
 
 A separate module and conservative bounds checks add small code and test cost. The validation code does not affect runtime I/O or inference and is not a performance improvement.

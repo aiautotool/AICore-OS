@@ -69,3 +69,9 @@ Offline serial boot PASS is not full USB milestone acceptance. Require native UE
 - c5900a4: UEFI run 46755344786 and BIOS run 46755344813 succeeded; four preceding BAR commits' workflows also succeeded (46755306012, 46755306027, 46755287293, 46755287439). UEFI job 143029247326 passed default offline and model-bearing VM steps.
 - d0ccfc7 / 10f8049e: pure xHCI capability layout decoder and 11 assertions in platform suite, checking operational/port, doorbell and runtime/interrupter ranges, alignment, overlap and overflow-safe bounds against a trusted aperture. No MMIO access or controller writes. Tests authored, not locally executed; CI pending.
 - Next: verify platform suite CI; mock PCI discovery and establish trusted BAR aperture and device-memory mapping (existing VMM is RAM heap only), then bounded xHCI reset and DMA rings. Native HID/storage, internal disk non-write, physical USB validation, Wi-Fi and HTTPS cache remain open. No promotion.
+
+## 2026-12-02 — PCI BAR aperture validation
+
+- HEAD 272825c: runs 46765182827 and 46765182938 succeeded; four preceding runs 46765162357, 46765162307, 46765155433, 46765155568 also succeeded. No open issues returned.
+- ad1f148 / 967be7e: pure saved BAR sizing-mask decoder and 10 assertions, including 64-bit aperture above 4 GiB, malformed mask, alignment, flags and unchanged outputs on failure. No live PCI writes or MMIO mapping. Tests authored, pending CI; no local execution claimed.
+- Next: mock PCI discovery, implement exclusive controller ownership and safe sizing transaction with restoration, device MMIO mapping with cache attributes and alias checks, then bounded reset/rings. Native HID/storage, internal disk non-write, physical USB, Wi-Fi and HTTPS cache remain open. No promotion.

@@ -57,9 +57,15 @@ int pci_probe_owned_bar0(unsigned b,unsigned d,unsigned f,uint64_t *base,uint64_
  if(wide)hi=config_read_locked(b,d,f,0x14);
  uint64_t addr;
  if(!pci_memory_bar_decode(lo,hi,&addr))goto done;
- config_write_command_locked(b,d,f,command&~7u);
- if(config_read_locked(b,d,f,4)&7u){
-  config_write_command_locked(b,d,f,command);goto done;
+ uint16_t disabled=(uint16_t)(command&~7u);
+ config_write_command_locked(b,d,f,disabled);
+ /* Verify the entire Command word, not just decode/DMA bits. Do not
+  * touch BARs if the device did not accept the requested state. */
+ if((uint16_t)config_read_locked(b,d,f,4)!=disabled){
+  config_write_command_locked(b,d,f,command);
+  if((uint16_t)config_read_locked(b,d,f,4)!=command)
+   config_write_command_locked(b,d,f,disabled);
+  goto done;
  }
  config_write_locked(b,d,f,0x10,~0u);
  if(wide)config_write_locked(b,d,f,0x14,~0u);
@@ -71,7 +77,12 @@ int pci_probe_owned_bar0(unsigned b,unsigned d,unsigned f,uint64_t *base,uint64_
  if(config_read_locked(b,d,f,0x10)!=lo ||
     (wide&&config_read_locked(b,d,f,0x14)!=hi))goto done;
  config_write_command_locked(b,d,f,command);
- if((uint16_t)config_read_locked(b,d,f,4)!=command)goto done;
+ if((uint16_t)config_read_locked(b,d,f,4)!=command){
+  /* Best-effort fail closed; a malfunctioning device may reject writes.
+   * The caller must not bind this endpoint after any failed probe. */
+  config_write_command_locked(b,d,f,disabled);
+  goto done;
+ }
  ok=pci_memory_bar_aperture(lo,hi,ml,mh,base,size);
 done:
  config_release(flags);return ok;

@@ -23,3 +23,16 @@ latency before setting performance claims. Keep unavailable applications disable
 never synthesize hardware metrics, and retain the existing boot and chat paths.
 The reference image guides layout, not assets or functionality claims. Desktop
 runtime is transitional kernel code until process isolation and IPC exist.
+
+## Transitional window slice
+
+Home can show two overlapping kernel-owned information windows, backed by the
+current memory and model state. `desktop/window_manager/window.c` owns bounded
+geometry and stacking state; the existing GOP path draws the windows. Users can
+open them with S and M and close, focus or drag them with the PS/2 pointer.
+These windows have no independent surfaces or event queues, are hidden outside
+Home, and repaint the full desktop during dragging. They are not a general
+application framework or compositor; chat, terminal and other applications still
+use the existing page/shell path. No minimization, resizing, Alt+Tab or dynamic
+window content refresh is implemented. The GUI QEMU test exercises opening and
+mouse close; drag and stacking are tested as state logic, not in a running VM.

@@ -41,8 +41,13 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
+build/desktop_window.o: desktop/window_manager/window.c desktop/window_manager/window.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+desktop-windows-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Idesktop/window_manager tests/desktop_windows_test.c desktop/window_manager/window.c -o build/desktop-windows-test
+	./build/desktop-windows-test
 build/graphics_surface.o: graphics/renderer/surface.c graphics/renderer/surface.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 graphics-surface-test: | build

@@ -1,5 +1,6 @@
 #include "uefi_boot.h"
 #include "../../graphics/renderer/surface.h"
+#include "../../desktop/window_manager/window.h"
 #include "inter_font.h"
 #include "wallpaper.h"
 #include "rest.h"
@@ -14,6 +15,7 @@ static const unsigned char font[36][7]={
  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
 static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
+static AdeWindows desktop_windows={.dragging=-1};
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
 int gop_chat_cancelled(void){return chat_cancel;}
@@ -279,6 +281,31 @@ void gop_status_poll(void){
  previous_sec=sec;previous_min=min;previous_hour=hr;previous_net=net;previous_confirm=power_confirm;previous_free=mem.free;previous_usable=mem.usable;
  int redraw=mouse_saved;if(redraw)cursor_restore(h);status_draw(h);if(redraw)cursor_draw(h);
 }
+/* Transitional overlapping windows use live kernel data. They are only drawn
+   on Home; existing applications retain their full-page interfaces. */
+static void desktop_window_draw(const UefiBoot *h){
+ for(unsigned i=0;i<desktop_windows.count;i++){
+  const AdeWindow *w=&desktop_windows.windows[i];if(!w->visible)continue;
+  unsigned x=(unsigned)w->x,y=(unsigned)w->y,ww=(unsigned)w->w,hh=(unsigned)w->h;
+  panel(h,x,y,ww,hh,i+1==desktop_windows.count?0x9071ee:0x42649d,0x101d3d);
+  rect(h,x+1,y+34,ww-2,1,0x3b5690);title(h,x+12,y+8,w->id==1?"System Monitor":"Active Model");
+  title(h,x+ww-25,y+8,"X");
+  if(w->id==1){PmmStats m=rest_memory_stats();char line[80],*p=ui_add(line,"RAM managed: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,x+16,y+52,line);
+   p=ui_add(line,"RAM free: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,x+16,y+80,line);
+   title(h,x+16,y+108,"CPU usage: unavailable");}
+  else {title(h,x+16,y+52,rest_qwen_context()?rest_model_name():"No model loaded");
+   title(h,x+16,y+80,rest_chat_ready()?"Chat ready":"Chat unavailable");
+   title(h,x+16,y+108,"Open Model Manager to manage");}
+ }
+}
+static void desktop_window_open(unsigned id){
+ const UefiBoot*h=uefi_boot;int w=340,ht=170;
+ if(h->width<400||h->height<300)return;
+ int x=(int)h->width/2-170+(id==2?80:0),y=(int)h->height/2-100+(id==2?55:0);
+ if(x+w>(int)h->width)x=(int)h->width-w;
+ if(y+ht>(int)h->height)y=(int)h->height-ht;
+ ade_window_open(&desktop_windows,id,x,y,w,ht);
+}
 static void desktop_draw(void){
  const UefiBoot*display=uefi_boot;if(!valid(display))return;
  unsigned w=display->width,ht=display->height;size_t screen_pixels=(size_t)w*ht;
@@ -381,8 +408,9 @@ static void desktop_draw(void){
   }else {title(h,rx+12,428,"No model loaded");title(h,rx+12,455,"Add GGUF to boot image");}
  }
 
- rect(h,0,ht-28,w,28,0x050c1b);title(h,12,ht-22,"UEFI NATIVE  X86 64");if(w>800)title(h,w-480,ht-22,"UP DOWN: MENU   T: TERMINAL   ESC: HOME");
+ rect(h,0,ht-28,w,28,0x050c1b);title(h,12,ht-22,"UEFI NATIVE  X86 64");if(w>800)title(h,w-590,ht-22,"S: SYSTEM   M: MODEL   T: TERMINAL   ESC: HOME");
 present:
+ if(screen==0)desktop_window_draw(h);
  if(buffered){volatile uint32_t*dst=(void*)display->fb;for(unsigned row=0;row<ht;row++)for(unsigned col=0;col<w;col++)dst[(uint64_t)row*display->stride+col]=frame_buffer[(size_t)row*w+col];}
 }
 static void terminal_start(const UefiBoot*h){
@@ -438,6 +466,7 @@ int gop_key(char c){
   else if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else return 1;desktop_draw();}
   return 1;
  }
+ if(screen==0&&(c=='m'||c=='M'||c=='s'||c=='S')){desktop_window_open((c=='s'||c=='S')?1:2);desktop_draw();return 1;}
  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,7,6};unsigned i=0;while(i<7&&pages[i]!=(unsigned)screen)i++;if(i==7)i=0;screen=pages[(i+(c==1?6:1))%7];desktop_draw();return 1;}
  if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
  if(c==27){screen=0;desktop_draw();return 1;}
@@ -473,6 +502,12 @@ void gop_mouse(int dx,int dy,unsigned buttons){
  const UefiBoot*h=uefi_boot;if((!desktop&&!terminal_mode)||!valid(h))return;
  if(mouse_x<0){mouse_x=(int)h->width/2;mouse_y=(int)h->height/2;}
  cursor_restore(h);mouse_x+=dx;mouse_y-=dy;if(mouse_x<0)mouse_x=0;if(mouse_y<0)mouse_y=0;if(mouse_x>=(int)h->width)mouse_x=(int)h->width-1;if(mouse_y>=(int)h->height)mouse_y=(int)h->height-1;
+ if(desktop&&screen==0){
+  int hit=ade_window_hit(&desktop_windows,mouse_x,mouse_y);
+  int handled=ade_window_pointer(&desktop_windows,mouse_x,mouse_y,(buttons&1)!=0,(buttons&1)&&!(mouse_buttons&1),(int)h->width,(int)h->height);
+  if(handled){mouse_saved=0;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
+  if((buttons&1)&&hit>=0){mouse_buttons=buttons;cursor_draw(h);return;}
+ }
  if(chat_busy){
   if((buttons&1)&&!(mouse_buttons&1)){
    unsigned side=h->width>=800?225:135;

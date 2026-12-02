@@ -54,7 +54,24 @@ with tempfile.TemporaryDirectory() as td:
     def hmp(command):
      monitor.sendall((command+'\n').encode());time.sleep(.4);return monitor.recv(65536)
     time.sleep(3);home=(ROOT/'build/uefi-gui-home.ppm').resolve()
-    hmp('screendump '+str(home));hmp('sendkey down');time.sleep(4)
+    hmp('screendump '+str(home))
+    hmp('sendkey s');time.sleep(2)
+    single=(ROOT/'build/uefi-gui-window-system.ppm').resolve();hmp('screendump '+str(single))
+    hmp('sendkey m');time.sleep(2)
+    multiple=(ROOT/'build/uefi-gui-windows.ppm').resolve();hmp('screendump '+str(multiple))
+    assert home.read_bytes()!=single.read_bytes() and single.read_bytes()!=multiple.read_bytes()
+    print('PASS opening system and model windows changes framebuffer; screenshots require visual inspection')
+    # Cursor starts at the center; the front window close control is at
+    # (width/2+230, height/2-30). Split movement to stay within PS/2 limits.
+    for _ in range(5): hmp('mouse_move 46 -6')
+    hmp('mouse_button 1');hmp('mouse_button 0');time.sleep(2)
+    closed=(ROOT/'build/uefi-gui-window-closed.ppm').resolve();hmp('screendump '+str(closed))
+    def pixel(path,x,y):
+     _,dims,_,data=path.read_bytes().split(b'\n',3);width,_=map(int,dims.split());return data[(y*width+x)*3:(y*width+x)*3+3]
+    _,dims,_,_=multiple.read_bytes().split(b'\n',3);width,height=map(int,dims.split())
+    assert pixel(multiple,width//2+200,height//2+40)!=pixel(closed,width//2+200,height//2+40), 'mouse close did not remove the front window'
+    print('PASS mouse closes front window in QEMU')
+    hmp('sendkey down');time.sleep(4)
     chatshot=(ROOT/'build/uefi-gui-chat.ppm').resolve();hmp('screendump '+str(chatshot))
     hmp('sendkey h');time.sleep(1)
     typed=(ROOT/'build/uefi-gui-typed.ppm').resolve();hmp('screendump '+str(typed))

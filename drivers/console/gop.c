@@ -340,10 +340,12 @@ void gop_status_poll(void){
 /* Transitional overlapping windows use live kernel data. They are only drawn
    on Home; existing applications retain their full-page interfaces. */
 static void desktop_window_draw(const UefiBoot *h){
+ int active=-1;
+ for(unsigned i=0;i<desktop_windows.count;i++)if(desktop_windows.windows[i].visible)active=(int)i;
  for(unsigned i=0;i<desktop_windows.count;i++){
   const AdeWindow *w=&desktop_windows.windows[i];if(!w->visible)continue;
   unsigned x=(unsigned)w->x,y=(unsigned)w->y,ww=(unsigned)w->w,hh=(unsigned)w->h;
-  panel(h,x,y,ww,hh,i+1==desktop_windows.count?0x9071ee:0x42649d,0x101d3d);
+  panel(h,x,y,ww,hh,(int)i==active?0x9071ee:0x42649d,0x101d3d);
   rect(h,x+1,y+34,ww-2,1,0x3b5690);title(h,x+12,y+8,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
   title(h,x+ww-25,y+8,"X");
   if(w->id==1){PmmStats m=rest_memory_stats();char line[80],*p=ui_add(line,"RAM managed: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,x+16,y+52,line);
@@ -627,10 +629,22 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   int target=desktop_windows.dragging>=0?desktop_windows.dragging:(hit>=0?(int)desktop_windows.windows[hit].id:-1);
   AdeWindow before={0};int found=0;
   for(unsigned i=0;i<desktop_windows.count;i++)if((int)desktop_windows.windows[i].id==target&&desktop_windows.windows[i].visible){before=desktop_windows.windows[i];found=1;break;}
+  /* Focus changes also invalidate the old/new active window decorations. */
+  AdeWindow old_active={0};
+  for(unsigned i=desktop_windows.count;i>0;i--)if(desktop_windows.windows[i-1].visible){old_active=desktop_windows.windows[i-1];break;}
   int handled=ade_window_pointer(&desktop_windows,mouse_x,mouse_y,(buttons&1)!=0,(buttons&1)&&!(mouse_buttons&1),(int)h->width,(int)h->height);
   if(handled){
    if(found){damage_active=1;damage_x0=before.x;damage_y0=before.y;damage_x1=before.x+before.w+4;damage_y1=before.y+before.h+7;
     for(unsigned i=0;i<desktop_windows.count;i++){AdeWindow q=desktop_windows.windows[i];if((int)q.id==target&&q.visible){if(q.x<damage_x0)damage_x0=q.x;if(q.y<damage_y0)damage_y0=q.y;if(q.x+q.w+4>damage_x1)damage_x1=q.x+q.w+4;if(q.y+q.h+7>damage_y1)damage_y1=q.y+q.h+7;}}
+    AdeWindow new_active={0};
+    for(unsigned i=desktop_windows.count;i>0;i--)if(desktop_windows.windows[i-1].visible){new_active=desktop_windows.windows[i-1];break;}
+    if(old_active.id!=new_active.id){
+     AdeWindow focus[2]={old_active,new_active};
+     for(unsigned i=0;i<2;i++){AdeWindow q=focus[i];if(!q.visible)continue;
+      if(q.x<damage_x0)damage_x0=q.x;if(q.y<damage_y0)damage_y0=q.y;
+      if(q.x+q.w+4>damage_x1)damage_x1=q.x+q.w+4;if(q.y+q.h+7>damage_y1)damage_y1=q.y+q.h+7;
+     }
+    }
     if(damage_x0<0)damage_x0=0;
     if(damage_y0<0)damage_y0=0;
    }

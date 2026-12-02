@@ -14,6 +14,10 @@ uint32_t pci_read32(unsigned bus,unsigned dev,unsigned fn,unsigned reg);
 void pci_write32(unsigned bus,unsigned dev,unsigned fn,unsigned reg,uint32_t value);
 /* Word-only Command write; preserves adjacent Status W1C bits. */
 void pci_write_command(unsigned bus,unsigned dev,unsigned fn,uint16_t command);
+/* Only for an exclusively owned, quiesced, unbound endpoint. On failure
+ * outputs are unchanged; if BAR restoration fails decoding stays disabled.
+ * Caller must not bind or enable DMA after failure. ARM64 unsupported. */
+int pci_probe_owned_bar0(unsigned bus,unsigned dev,unsigned fn,uint64_t *base,uint64_t *size);
 int pci_find(uint16_t vendor,uint16_t device,unsigned *b,unsigned *d,unsigned *f);
 /* Exact 24-bit PCI class code; xHCI = 0x0c0330. Read-only. */
 int pci_find_class(uint32_t class_code,unsigned *b,unsigned *d,unsigned *f);

@@ -1,4 +1,5 @@
 #include "uefi_boot.h"
+#include "../../graphics/renderer/surface.h"
 #include "inter_font.h"
 #include "wallpaper.h"
 #include "rest.h"
@@ -29,7 +30,7 @@ static void cursor_restore(const UefiBoot*h);static void cursor_draw(const UefiB
 static unsigned input_epoch;unsigned gop_input_epoch(void){return input_epoch;}
 static int valid(const UefiBoot*h){return h&&h->fb&&h->width>=320&&h->height>=200&&h->stride>=h->width&&h->stride<=16384&&h->height<=16384&&h->pixel_format<=1&&(uint64_t)h->stride*h->height*4<=h->fb_bytes;}
 static uint32_t rgb(const UefiBoot*h,uint32_t c){return h->pixel_format==0?((c&255)<<16)|(c&0xff00)|((c>>16)&255):c;}
-static void rect(const UefiBoot*h,unsigned x0,unsigned y0,unsigned w,unsigned ht,uint32_t color){if(x0>=h->width||y0>=h->height)return;if(w>h->width-x0)w=h->width-x0;if(ht>h->height-y0)ht=h->height-y0;volatile uint32_t*f=(void*)h->fb;for(unsigned r=0;r<ht;r++)for(unsigned c=0;c<w;c++)f[(uint64_t)(y0+r)*h->stride+x0+c]=rgb(h,color);}
+static void rect(const UefiBoot*h,unsigned x0,unsigned y0,unsigned w,unsigned ht,uint32_t color){GraphicsSurface surface={(volatile uint32_t*)(uintptr_t)h->fb,(size_t)h->fb_bytes,h->width,h->height,h->stride,h->pixel_format};graphics_fill_rect(&surface,x0,y0,w,ht,color);}
 
 static void clear(const UefiBoot*h){volatile uint32_t*f=(void*)h->fb;for(unsigned r=0;r<h->height;r++)for(unsigned c=0;c<h->width;c++)f[(uint64_t)r*h->stride+c]=0x101010;x=y=0;}
 static unsigned glyph(char c,unsigned r){if(c>='a'&&c<='z')c-=32;if(c>='A'&&c<='Z')return font[c-'A'][r];if(c>='0'&&c<='9')return font[c-'0'+26][r];if(c==' ')return 0;if(c=='.')return r==6?4:0;if(c==':')return r==2||r==5?4:0;if(c=='-')return r==3?14:0;if(c=='/')return 1u<<(r<5?r:4);if(c=='>')return r<4?1u<<r:1u<<(6-r);return r==0||r==6?14:17;}

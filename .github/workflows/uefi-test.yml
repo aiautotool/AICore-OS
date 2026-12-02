@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf gcc binutils clang lld make python3-numpy
       - name: Build and test firmware and HID parsers
-        run: make all uefi gguf-chat-test platform-test usb-hid-test pci-resource-test pci-config-test pci-reservation-test
+        run: make all uefi gguf-chat-test platform-test usb-hid-test pci-resource-test pci-config-test pci-reservation-test graphics-surface-test
       - run: python3 tests/uefi_image_test.py
       - name: Offline single-core boot
         run: |

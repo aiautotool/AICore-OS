@@ -10,7 +10,14 @@ int ade_window_raise(AdeWindows *wm,unsigned id){
 int ade_window_open(AdeWindows *wm,unsigned id,int x,int y,int w,int h){
  if(!wm||!id||w<100||h<80)return 0;
  for(unsigned i=0;i<wm->count;i++)if(wm->windows[i].id==id){wm->windows[i].visible=1;return ade_window_raise(wm,id);}
- if(wm->count==ADE_WINDOW_LIMIT)return 0;
+ /* Closed slots retain geometry for reopening the same app, but must not
+    prevent a different app from opening when the registry is full. */
+ if(wm->count==ADE_WINDOW_LIMIT){
+  unsigned i=0;while(i<wm->count&&wm->windows[i].visible)i++;
+  if(i==wm->count)return 0;
+  for(unsigned j=i;j+1<wm->count;j++)wm->windows[j]=wm->windows[j+1];
+  wm->count--;
+ }
  wm->windows[wm->count++]=(AdeWindow){x,y,w,h,id,1};return 1;
 }
 int ade_window_close(AdeWindows *wm,unsigned id){

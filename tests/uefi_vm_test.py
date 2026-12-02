@@ -55,6 +55,10 @@ with tempfile.TemporaryDirectory() as td:
      monitor.sendall((command+'\n').encode());time.sleep(.4);return monitor.recv(65536)
     time.sleep(3);home=(ROOT/'build/uefi-gui-home.ppm').resolve()
     hmp('screendump '+str(home))
+    hmp('sendkey a');time.sleep(2)
+    launcher=(ROOT/'build/uefi-gui-launcher.ppm').resolve();hmp('screendump '+str(launcher))
+    assert home.read_bytes()!=launcher.read_bytes(), 'launcher did not open'
+    hmp('sendkey a');time.sleep(1)
     hmp('sendkey s');time.sleep(2)
     single=(ROOT/'build/uefi-gui-window-system.ppm').resolve();hmp('screendump '+str(single))
     hmp('sendkey m');time.sleep(2)

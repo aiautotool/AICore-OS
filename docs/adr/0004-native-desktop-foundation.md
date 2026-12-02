@@ -36,3 +36,18 @@ application framework or compositor; chat, terminal and other applications still
 use the existing page/shell path. No minimization, resizing, Alt+Tab or dynamic
 window content refresh is implemented. The GUI QEMU test exercises opening and
 mouse close; drag and stacking are tested as state logic, not in a running VM.
+
+## Transitional Home shell
+
+Home uses a procedural purple/blue wallpaper, shortcut rail, dock and launcher
+that navigate to the existing native application pages, plus current system and
+model state. Unavailable AI Studio is labelled N/A. The shell is still drawn and
+routed in `gop.c`; migrating it to desktop modules remains necessary. Its
+applications are not yet independent window surfaces, and launcher clicks,
+small resolutions, visual fidelity and performance need further qualification.
+
+The current renderer now uses supersampled corner coverage for rounded panels,
+separate vector icon paths for the shell applications, curved wallpaper light
+bands, and a bounded framebuffer copy for window damage. These are visual and
+copy-path improvements only; they do not establish a compositor or a 60 FPS
+guarantee. QEMU screenshot tests are the acceptance evidence for this slice.

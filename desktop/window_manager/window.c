@@ -29,6 +29,6 @@ int ade_window_pointer(AdeWindows *wm,int x,int y,int down,int pressed,int width
   if(y<w->y+34&&x>=w->x+w->w-34){ade_window_close(wm,id);return 1;}
   if(y<w->y+34){wm->dragging=(int)id;wm->dx=x-w->x;wm->dy=y-w->y;}return 1;
  }
- if(wm->dragging>=0){for(unsigned i=0;i<wm->count;i++){AdeWindow *w=&wm->windows[i];if(w->visible&&w->id==(unsigned)wm->dragging){int nx=x-wm->dx,ny=y-wm->dy;int maxx=width-w->w,maxy=height-w->h;if(maxx<0)maxx=0;if(maxy<54)maxy=54;if(nx<0)nx=0;if(ny<54)ny=54;if(nx>maxx)nx=maxx;if(ny>maxy)ny=maxy;w->x=nx;w->y=ny;return 1;}}wm->dragging=-1;}
+ if(wm->dragging>=0){for(unsigned i=0;i<wm->count;i++){AdeWindow *w=&wm->windows[i];if(w->visible&&w->id==(unsigned)wm->dragging){int nx=x-wm->dx,ny=y-wm->dy;int maxx=width-w->w,maxy=height-w->h;if(maxx<0)maxx=0;if(maxy<54)maxy=54;if(nx<0)nx=0;if(ny<54)ny=54;if(nx>maxx)nx=maxx;if(ny>maxy)ny=maxy;if(w->x==nx&&w->y==ny)return 0;w->x=nx;w->y=ny;return 1;}}wm->dragging=-1;}
  return 0;
 }

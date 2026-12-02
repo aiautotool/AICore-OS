@@ -4,9 +4,34 @@
 uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){(void)b;(void)d;(void)f;(void)r;return ~0u;}
 void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){(void)b;(void)d;(void)f;(void)r;(void)v;}
 #else
-static void out(uint16_t p,uint32_t v){__asm__ volatile("outl %0,%1"::"a"(v),"Nd"(p));}
-uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|(r&0xfc));uint32_t v;__asm__ volatile("inl %1,%0":"=a"(v):"Nd"((uint16_t)0xcfc));return v;}
-void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|(r&0xfc));out(0xcfc,v);}
+/* CF8/CFC is a shared address/data pair. Serialize across CPUs and
+ * mask local interrupts to prevent reentrant configuration access. */
+static unsigned config_lock;
+static unsigned long config_acquire(void){
+ unsigned long flags;
+ __asm__ volatile("pushfq; popq %0; cli":"=r"(flags)::"memory");
+ while(__atomic_exchange_n(&config_lock,1,__ATOMIC_ACQUIRE))
+  while(__atomic_load_n(&config_lock,__ATOMIC_RELAXED))__asm__ volatile("pause");
+ return flags;
+}
+static void config_release(unsigned long flags){
+ __atomic_store_n(&config_lock,0,__ATOMIC_RELEASE);
+ if(flags&(1ul<<9))__asm__ volatile("sti":::"memory");
+}
+static void out(uint16_t p,uint32_t v){__asm__ volatile("outl %0,%1"::"a"(v),"Nd"(p):"memory");}
+uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){
+ if(b>255||d>31||f>7||r>252||(r&3))return ~0u;
+ unsigned long flags=config_acquire();
+ out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|r);
+ uint32_t v;__asm__ volatile("inl %1,%0":"=a"(v):"Nd"((uint16_t)0xcfc):"memory");
+ config_release(flags);return v;
+}
+void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){
+ if(b>255||d>31||f>7||r>252||(r&3))return;
+ unsigned long flags=config_acquire();
+ out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|r);out(0xcfc,v);
+ config_release(flags);
+}
 #endif
 static HardwareInfo info;
 static unsigned char seen[256] __attribute__((unused));

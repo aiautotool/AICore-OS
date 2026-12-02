@@ -4,6 +4,7 @@
 uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){(void)b;(void)d;(void)f;(void)r;return ~0u;}
 void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){(void)b;(void)d;(void)f;(void)r;(void)v;}
 void pci_write_command(unsigned b,unsigned d,unsigned f,uint16_t command){(void)b;(void)d;(void)f;(void)command;}
+int pci_probe_owned_bar0(unsigned b,unsigned d,unsigned f,uint64_t *base,uint64_t *size){(void)b;(void)d;(void)f;(void)base;(void)size;return 0;}
 #else
 /* CF8/CFC is a shared address/data pair. Serialize across CPUs and
  * mask local interrupts to prevent reentrant configuration access. */
@@ -33,6 +34,48 @@ void pci_write_command(unsigned b,unsigned d,unsigned f,uint16_t command){
  config_release(flags);
 }
 
+/* Caller must own a quiesced, unbound endpoint. Probe BAR0 only:
+ * never probe a bridge or the upper half of another BAR. */
+static uint32_t config_read_locked(unsigned b,unsigned d,unsigned f,unsigned r){
+ out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|r);
+ uint32_t v;__asm__ volatile("inl %1,%0":"=a"(v):"Nd"((uint16_t)0xcfc):"memory");return v;
+}
+static void config_write_locked(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){
+ out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|r);out(0xcfc,v);
+}
+int pci_probe_owned_bar0(unsigned b,unsigned d,unsigned f,uint64_t *base,uint64_t *size){
+ if(b>255||d>31||f>7||!base||!size||base==size)return 0;
+ unsigned long flags=config_acquire();
+ int ok=0;
+ if((config_read_locked(b,d,f,0)&0xffffu)==0xffffu ||
+    ((config_read_locked(b,d,f,0xc)>>16)&0x7fu)!=0)goto done;
+ uint16_t command=(uint16_t)config_read_locked(b,d,f,4);
+ /* Refuse active DMA rather than attempting to quiesce an unknown driver. */
+ if(command&4u)goto done;
+ uint32_t lo=config_read_locked(b,d,f,0x10),hi=0;
+ unsigned wide=((lo>>1)&3u)==2;
+ if(wide)hi=config_read_locked(b,d,f,0x14);
+ uint64_t addr;
+ if(!pci_memory_bar_decode(lo,hi,&addr))goto done;
+ config_write_command_locked(b,d,f,command&~7u);
+ if(config_read_locked(b,d,f,4)&7u){
+  config_write_command_locked(b,d,f,command);goto done;
+ }
+ config_write_locked(b,d,f,0x10,~0u);
+ if(wide)config_write_locked(b,d,f,0x14,~0u);
+ uint32_t ml=config_read_locked(b,d,f,0x10);
+ uint32_t mh=wide?config_read_locked(b,d,f,0x14):0;
+ if(wide)config_write_locked(b,d,f,0x14,hi);
+ config_write_locked(b,d,f,0x10,lo);
+ /* Restore decoding only after verifying both saved BAR words. */
+ if(config_read_locked(b,d,f,0x10)!=lo ||
+    (wide&&config_read_locked(b,d,f,0x14)!=hi))goto done;
+ config_write_command_locked(b,d,f,command);
+ if((uint16_t)config_read_locked(b,d,f,4)!=command)goto done;
+ ok=pci_memory_bar_aperture(lo,hi,ml,mh,base,size);
+done:
+ config_release(flags);return ok;
+}
 uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){
  if(b>255||d>31||f>7||r>252||(r&3))return ~0u;
  unsigned long flags=config_acquire();

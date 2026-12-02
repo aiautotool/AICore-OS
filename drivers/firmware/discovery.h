@@ -12,6 +12,8 @@ void hardware_discover(void);
 HardwareInfo hardware_info(void);
 uint32_t pci_read32(unsigned bus,unsigned dev,unsigned fn,unsigned reg);
 void pci_write32(unsigned bus,unsigned dev,unsigned fn,unsigned reg,uint32_t value);
+/* Word-only Command write; preserves adjacent Status W1C bits. */
+void pci_write_command(unsigned bus,unsigned dev,unsigned fn,uint16_t command);
 int pci_find(uint16_t vendor,uint16_t device,unsigned *b,unsigned *d,unsigned *f);
 /* Exact 24-bit PCI class code; xHCI = 0x0c0330. Read-only. */
 int pci_find_class(uint32_t class_code,unsigned *b,unsigned *d,unsigned *f);

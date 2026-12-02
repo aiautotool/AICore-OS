@@ -3,6 +3,7 @@
 #ifdef __aarch64__
 uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){(void)b;(void)d;(void)f;(void)r;return ~0u;}
 void pci_write32(unsigned b,unsigned d,unsigned f,unsigned r,uint32_t v){(void)b;(void)d;(void)f;(void)r;(void)v;}
+void pci_write_command(unsigned b,unsigned d,unsigned f,uint16_t command){(void)b;(void)d;(void)f;(void)command;}
 #else
 /* CF8/CFC is a shared address/data pair. Serialize across CPUs and
  * mask local interrupts to prevent reentrant configuration access. */
@@ -19,6 +20,19 @@ static void config_release(unsigned long flags){
  if(flags&(1ul<<9))__asm__ volatile("sti":::"memory");
 }
 static void out(uint16_t p,uint32_t v){__asm__ volatile("outl %0,%1"::"a"(v),"Nd"(p):"memory");}
+/* Caller owns config_lock. A word write to CFC preserves the adjacent
+ * PCI Status register (including write-one-to-clear bits). */
+static void config_write_command_locked(unsigned b,unsigned d,unsigned f,uint16_t command){
+ out(0xcf8,0x80000000u|(b<<16)|(d<<11)|(f<<8)|4u);
+ __asm__ volatile("outw %0,%1"::"a"(command),"Nd"((uint16_t)0xcfc):"memory");
+}
+void pci_write_command(unsigned b,unsigned d,unsigned f,uint16_t command){
+ if(b>255||d>31||f>7)return;
+ unsigned long flags=config_acquire();
+ config_write_command_locked(b,d,f,command);
+ config_release(flags);
+}
+
 uint32_t pci_read32(unsigned b,unsigned d,unsigned f,unsigned r){
  if(b>255||d>31||f>7||r>252||(r&3))return ~0u;
  unsigned long flags=config_acquire();

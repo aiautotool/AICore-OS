@@ -41,8 +41,10 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
+build/pci_resource.o: drivers/pci/resource.c drivers/pci/resource.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/hid_boot.o: drivers/usb/hid_boot.c drivers/usb/hid_boot.h | build
 	$(CC) $(CFLAGS) -Idrivers/usb -Os -c $< -o $@
 build/gop_stub.o: drivers/console/gop_stub.c | build
@@ -243,3 +245,8 @@ gguf-smp-test: | build
 usb-hid-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Idrivers/usb tests/usb_hid_boot_test.c drivers/usb/hid_boot.c -o build/usb-hid-test
 	./build/usb-hid-test
+
+.PHONY: pci-resource-test
+pci-resource-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Idrivers/pci tests/pci_resource_test.c drivers/pci/resource.c -o build/pci-resource-test
+	./build/pci-resource-test

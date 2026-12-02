@@ -10,3 +10,7 @@ This is a development status, not a physical-hardware compatibility claim.
 - QEMU/OVMF, synthetic model and screenshot tests do not establish Intel or AMD physical boot, USB device operation, GUI latency under a real model, or power-loss safety.
 
 Next engineering gates: validate and map the firmware-described LAPIC, design bounded per-AP startup and failure handling with CPU-topology checks; implement xHCI ownership handoff, DMA/rings, enumeration and HID/storage with independent failure recovery; then measure interaction latency during real inference and qualify explicitly listed Intel and AMD systems. Until those gates pass, the OS is an experimental preview.
+
+## PCI resource validation
+
+`drivers/pci/resource.c` validates saved PCI BAR values, sizing masks and xHCI capability layouts without accessing hardware. See [ADR 0001](adr/0001-pci-resource-validation.md). No PCI configuration ownership, BAR sizing transaction, MMIO mapping or xHCI controller driver is implemented by this module. Configuration-port access on this branch is not yet serialized.

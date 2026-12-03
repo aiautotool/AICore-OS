@@ -103,3 +103,24 @@ BSP-only desktop policy boundary, not a global network firewall; inbound REST
 and serial interfaces still need their own security audit. Agent confirmation
 also rechecks the typed intent and clears its input buffer on reset. Neither
 this change nor the ADR claims process isolation or encrypted storage.
+
+## Implementation checkpoint: agent tool broker and inbound HTTP gate
+
+A trusted desktop broker maps typed actions to five revocable session scopes,
+consumes the existing one-shot preview, rejects blocked or invalid actions,
+prevents nested dispatch, and keeps an eight-entry in-memory audit of action IDs
+and dispatch outcomes (no prompt text or keys). AI Privacy exposes keyboard
+and mouse controls. Scope controls apply to assistant actions only, not direct
+user application access or filesystem security. Dispatch success means the
+route was invoked, not that a file operation or inference succeeded. This is
+not process isolation, durable auditing or a general tool authorization system.
+
+UEFI boot denies inbound native TCP HTTP at the REST dispatch boundary even if
+Ethernet is enabled. The local development console can explicitly opt in with
+httpdev enable and revoke with httpdev disable; the development API remains
+unauthenticated and must only be used on isolated test networks. No remote
+endpoint can toggle it. The TCP transport itself can still accept connections
+and respond 403. BIOS and ARM legacy development paths are unchanged; serial
+and physical access are outside this boundary. UEFI regression exercises the
+default 403, console opt-in, existing API tests and revocation. No cloud transport,
+TLS, persistent credential storage, authentication or rate limiting is claimed.

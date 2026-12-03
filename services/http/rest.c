@@ -32,6 +32,9 @@ static inline unsigned char rx(void){return ib(UART);}
 static inline void uart_tx(unsigned char c){while(!(ib(UART+5)&32))__asm__ volatile("pause");ob(UART,c);}
 #endif
 static void (*net_write)(unsigned char);
+static int network_access;
+int rest_network_enabled(void){return network_access;}
+void rest_network_set_enabled(int enabled){network_access=enabled!=0;}
 static void (*net_flush)(void);
 static void tx(unsigned char c){if(net_write)net_write(c);else uart_tx(c);}
 static unsigned len(const char*s){unsigned n=0;while(s[n])n++;return n;}
@@ -43,7 +46,7 @@ static void send(const char*s){while(*s)tx((unsigned char)*s++);}
 static char* num(char*p,uint64_t v){char b[20];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v);while(n)*p++=b[--n];*p=0;return p;}
 static char* ipv4(char*p,const unsigned char ip[4]){for(unsigned j=0;j<4;j++){if(j)*p++='.';p=num(p,ip[j]);}return p;}
 static char* add(char*p,const char*s){while(*s)*p++=*s++;*p=0;return p;}
-static void reply(unsigned code,const char*msg){char n[12];send("HTTP/1.1 ");num(n,code);send(n);send(code==200?" OK":code==400?" Bad Request":code==404?" Not Found":code==405?" Method Not Allowed":code==411?" Length Required":code==413?" Content Too Large":code==501?" Not Implemented": " Service Unavailable");send("\r\nContent-Type: application/json\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: ");num(n,len(msg));send(n);send("\r\n\r\n");send(msg);}
+static void reply(unsigned code,const char*msg){char n[12];send("HTTP/1.1 ");num(n,code);send(n);send(code==200?" OK":code==400?" Bad Request":code==403?" Forbidden":code==404?" Not Found":code==405?" Method Not Allowed":code==411?" Length Required":code==413?" Content Too Large":code==501?" Not Implemented": " Service Unavailable");send("\r\nContent-Type: application/json\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: ");num(n,len(msg));send(n);send("\r\n\r\n");send(msg);}
 /* UI bytes live in kernel rodata; no filesystem or host HTTP service. */
 static void webui_reply(void){char n[12];send("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: ");send(webui_csp);send("\r\nContent-Length: ");num(n,sizeof webui_page-1);send(n);send("\r\n\r\n");send(webui_page);}
 static void err(unsigned code,const char*s){char *p=add(body,"{\"error\":\"");p=add(p,s);add(p,"\"}");reply(code,body);}
@@ -106,9 +109,12 @@ static int headers(void){unsigned pos=0,cl=0,seen=0;while(pos+1<header&&!(req[po
 void rest_reset(void){used=header=needed=0;}
 void rest_init(void){
 #ifndef __aarch64__
+network_access=!uefi_boot; /* legacy BIOS dev path; consumer UEFI denied by default */
 if(!uefi_boot){ob(UART+1,0);ob(UART+3,0x80);ob(UART,1);ob(UART+1,0);ob(UART+3,3);ob(UART+2,0xc7);ob(UART+4,0x0b);}
+#else
+network_access=1; /* legacy ARM development path */
 #endif
 rest_reset();}
 static void feed(char c){do{if(!c){err(400,"NUL byte");rest_reset();continue;}if(used>=LIMIT-1){err(413,"request too large");rest_reset();continue;}req[used++]=c;req[used]=0;if(!header&&used>=4&&eqn(req+used-4,"\r\n\r\n",4)){header=used;if(!headers()){rest_reset();continue;}}if(header&&used==needed){dispatch();rest_reset();}}while(0);}
 void rest_poll(void){while(rx_ready())feed((char)rx());}
-void rest_network_request(const unsigned char *data,size_t n,void(*write)(unsigned char),void(*flush)(void)){rest_reset();net_write=write;net_flush=flush;for(size_t i=0;i<n;i++){feed((char)data[i]);if(!used)break;}if(used)err(400,"incomplete HTTP request");rest_reset();net_write=0;net_flush=0;}
+void rest_network_request(const unsigned char *data,size_t n,void(*write)(unsigned char),void(*flush)(void)){rest_reset();net_write=write;net_flush=flush;if(!network_access){err(403,"Network HTTP disabled by local policy");rest_reset();net_write=0;net_flush=0;return;}for(size_t i=0;i<n;i++){feed((char)data[i]);if(!used)break;}if(used)err(400,"incomplete HTTP request");rest_reset();net_write=0;net_flush=0;}

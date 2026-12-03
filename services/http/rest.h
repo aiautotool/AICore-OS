@@ -20,6 +20,8 @@ void rest_init(void);
 void rest_poll(void);
 void rest_reset(void);
 void rest_network_request(const unsigned char*,size_t,void(*)(unsigned char),void(*)(void));
+int rest_network_enabled(void);
+void rest_network_set_enabled(int enabled);
 /* Callbacks execute synchronously on the single guest CPU. */
 int rest_tiny(const char *prompt,unsigned max,char *out,size_t cap);
 int rest_qwen(const unsigned *ids,unsigned n,unsigned max,unsigned *out);

@@ -40,10 +40,10 @@ with tempfile.TemporaryDirectory() as td:
   # No NIC or user-mode network backend in offline acceptance.
   i=cmd.index('-netdev');del cmd[i:i+4];cmd.extend(['-nic','none'])
  with log.open('wb') as f:
-  proc=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+  proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=f,stderr=subprocess.STDOUT)
   try:
    deadline=time.monotonic()+120
-   while ('UEFI kernel handoff and selftests: PASS' if empty else 'Native TCP HTTP ready') not in log.read_text(errors='replace'):
+   while ('UEFI kernel handoff and selftests: PASS' if empty else 'Native TCP HTTP transport ready') not in log.read_text(errors='replace'):
     if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('UEFI USB boot timeout')
     time.sleep(.2)
    if a.gui_screenshots:
@@ -158,6 +158,20 @@ with tempfile.TemporaryDirectory() as td:
     if a.cores>1:assert 'AI topology: ACPI MADT (QEMU)' in serial,serial
     print(f'PASS model-free offline UEFI USB boot with {a.cores} worker(s)'+(' and sparse APIC IDs' if a.sparse_apic else ''))
     sys.exit(0)
+   # Default consumer boot denies remote HTTP before parsing any route.
+   def denied():
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+    try:
+     c.request('GET','/health');resp=c.getresponse();body=resp.read()
+     assert resp.status==403 and b'disabled' in body,(resp.status,body)
+    finally:c.close()
+   denied()
+   time.sleep(.5)
+   proc.stdin.write(b'httpdev enable\r');proc.stdin.flush()
+   deadline=time.monotonic()+15
+   while 'Development HTTP enabled; unauthenticated' not in log.read_text(errors='replace'):
+    if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('console opt-in timeout')
+    time.sleep(.2)
    h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==a.cores,h
    if a.cores>1:assert 'AI topology: ACPI MADT (QEMU)' in log.read_text(errors='replace')
    m,_,_=request(port,'/system/memory');assert m['memory_source']=='uefi' and m['pmm_ready'] and m['vmm_ready'],m
@@ -204,6 +218,9 @@ with tempfile.TemporaryDirectory() as td:
    time.sleep(.5)
    again,_,_=request(port,'/v1/chat/completions',msg,timeout=30);assert again['choices'][0]['message']['content']=='AAAA',again
    print('PASS unload, reload and repeat inference from the same UEFI model')
+   proc.stdin.write(b'httpdev disable\r');proc.stdin.flush();time.sleep(1)
+   denied()
+   print('PASS UEFI inbound HTTP default deny, explicit console opt-in and revocation')
    print(f'PASS actual OVMF USB boot, {a.cores} worker(s), DHCP, UEFI PMM/VMM, GGUF text chat and SSE')
    if a.gui_screenshots:
     # The QEMU-only power control requires a second click to confirm.

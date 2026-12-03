@@ -4,6 +4,7 @@
 #include "../../desktop/window_manager/window.h"
 #include "../../desktop/shell/shell.h"
 #include "../../desktop/agent/agent.h"
+#include "../../desktop/agent/broker.h"
 #include "../../ai/provider/provider.h"
 #include "../../desktop/theme/theme.h"
 #include "inter_font.h"
@@ -22,6 +23,8 @@ static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
 static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
+static AdeBroker user_broker;
+static AdeBrokerStatus last_agent_status;
 static AiProvider user_provider;
 static AdeSearch app_search;
 static unsigned quick_selected;
@@ -254,7 +257,7 @@ static void api_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  if(api_tab==0){
   title(h,left+16,225,"Quick start");rect(h,left+1,253,mainw-2,1,0x29476f);
   title(h,left+20,273,"1. Enable experimental network in the boot image");
-  title(h,left+20,302,"2. Connect over an isolated network");
+  title_clipped(h,left+20,302,mainw-40,"2. Console: httpdev enable (isolated test LAN only)");
   if(network_ready){ip_line(h,left+20,335,"Guest IPv4: ",net_ip);title(h,left+20,363,"HTTP port: 8080");}
   else {title(h,left+20,335,"Guest network is disabled or unavailable");title(h,left+20,363,"Build an image with --network to enable it");}
   title(h,left+20,407,"3. POST /v1/chat/completions");title(h,left+20,436,"GGUF model ID: aicore-gguf");
@@ -279,12 +282,12 @@ static void api_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
   title(h,left+16,225,"Network safety");rect(h,left+1,253,mainw-2,1,0x29476f);
   title(h,left+20,275,"No authentication or API key is implemented.");
   title(h,left+20,309,"No rate limiting is implemented.");
-  title(h,left+20,343,"Enable only on an isolated, trusted network.");
+  title_clipped(h,left+20,343,mainw-40,"UEFI default: deny. Dev console opt-in only.");
   title(h,left+20,383,"HTTPS, SDKs and webhooks are unavailable.");
   title(h,left+20,425,"Requests run synchronously on the kernel.");
  }
  panel(h,rx,145,rightw,140,0x7657bd,0x111d3b);title(h,rx+12,161,"Active model");title(h,rx+12,194,rest_qwen_context()?rest_model_name():"No model loaded");title(h,rx+12,223,rest_chat_ready()?"Chat ready":"Chat unavailable");
- panel(h,rx,299,rightw,145,0x315d9a,0x09152c);title(h,rx+12,315,"API status");title(h,rx+12,347,network_ready?"HTTP enabled":"HTTP unavailable");title(h,rx+12,375,network_ready?"Port 8080":"Network disabled");title(h,rx+12,404,"Authentication: none");
+ panel(h,rx,299,rightw,145,0x315d9a,0x09152c);title(h,rx+12,315,"API status");title(h,rx+12,347,network_ready?(rest_network_enabled()?"Dev HTTP enabled":"HTTP blocked"):"HTTP unavailable");title(h,rx+12,375,network_ready?"Port 8080":"Network disabled");title(h,rx+12,404,"Authentication: none");
  panel(h,rx,458,rightw,145,0x584e9e,0x0d1936);title(h,rx+12,474,"Current context");p=ui_add(buf,"Context: ");ui_num(p,rest_qwen_context());title(h,rx+12,508,buf);title(h,rx+12,540,"Usage metrics: unavailable");title(h,rx+12,568,"Tab / 1-4: section");
 }
 static void model_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
@@ -319,14 +322,17 @@ static void settings_page(const UefiBoot*h,unsigned left,unsigned area,unsigned 
  else if(settings_tab==2){title(h,left+18,280,storage_bytes()?"Storage device detected":"Storage capacity unavailable");title(h,left+18,310,"Writable model store: unavailable");}
  else if(settings_tab==3){title(h,left+18,280,system_ok?"Boot selftests passed":"Boot selftests failed");title(h,left+18,310,"System update: unavailable");}
  else {
-  title(h,left+18,276,"AI provider: Local (default)");
-  title(h,left+18,306,rest_chat_ready()?"Local model ready":"Local model not loaded");
-  title(h,left+18,336,"No external inference requests");
-  title(h,left+18,366,"Hybrid / External: locked");
-  title_clipped(h,left+18,396,mainw-36,"TLS and secure key storage required");
-  title(h,left+18,426,"No automatic cloud fallback");
-  title(h,left+18,456,"No API key configured");
-  title_clipped(h,left+18,486,mainw-36,"Inbound HTTP is a separate development service");
+  title(h,left+18,276,"Local AI / Cloud locked");
+  const char *labels[]={"F  Open Files","D  Diagnostics","S  Settings / Models","W  Wallpaper","C  Local chat"};
+  for(unsigned i=0;i<5;i++){
+   unsigned y=310+i*36,scope=1u<<i;
+   panel(h,left+18,y,mainw-36,30,ADE_BORDER,ADE_ELEVATED);
+   title_clipped(h,left+28,y+4,mainw-120,labels[i]);
+   title(h,left+mainw-92,y+4,user_broker.allowed&scope?"Allow":"Deny");
+  }
+  title_clipped(h,left+18,496,mainw-36,rest_network_enabled()?"Inbound HTTP: dev mode (unsafe LAN)":"Inbound HTTP: blocked");
+  AdeAudit audit;if(ade_broker_recent(&user_broker,0,&audit))title_clipped(h,left+18,524,mainw-36,ade_broker_status(audit.status));
+  else title(h,left+18,524,"No agent audit events");
  }
  panel(h,rx,212,rw,198,0x345e9c,0x0a1832);title(h,rx+15,229,"System information");title(h,rx+15,267,"AICore OS v1.1");title(h,rx+15,296,"x86_64 / UEFI");p=ui_add(buf,"Framebuffer: ");p=ui_num(p,h->width);p=ui_add(p," x ");ui_num(p,h->height);title(h,rx+15,325,buf);title(h,rx+15,354,system_ok?"Selftests: pass":"Selftests: fail");
  panel(h,rx,425,rw,ht>470?ht-470:1,0x584e9e,0x0d1936);title(h,rx+15,442,"System resources");p=ui_add(buf,"Managed RAM: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,rx+15,479,buf);p=ui_add(buf,"Free RAM: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,rx+15,508,buf);title(h,rx+15,540,"CPU usage: unavailable");title(h,rx+15,570,"Storage usage: unavailable");
@@ -514,30 +520,30 @@ static void agent_request(const char *s){
  ade_agent_reset(&user_agent);while(*s&&ade_agent_edit(&user_agent,(unsigned char)*s))s++;
  ade_agent_preview(&user_agent);desktop_draw();
 }
-static void agent_submit(void){
- if(user_agent.pending==ADE_AGENT_NONE){ade_agent_preview(&user_agent);desktop_draw();return;}
- if(user_agent.pending==ADE_AGENT_UNSUPPORTED){desktop_draw();return;}
- AdeAgentAction action=ade_agent_confirm(&user_agent);
- if(action==ADE_AGENT_NONE)return;
- ade_agent_record(&user_agent,action);
+static int agent_dispatch(AdeAgentAction action,void *ctx){
+ (void)ctx;
  switch(action){
- case ADE_AGENT_FILES:shell_launch(2);return;
- case ADE_AGENT_SETTINGS:shell_launch(5);return;
- case ADE_AGENT_NETWORK:shell_launch(4);return;
- case ADE_AGENT_MEMORY:shell_launch(9);return;
- case ADE_AGENT_MODELS:shell_launch(1);return;
+ case ADE_AGENT_FILES:shell_launch(2);return 1;
+ case ADE_AGENT_SETTINGS:shell_launch(5);return 1;
+ case ADE_AGENT_NETWORK:shell_launch(4);return 1;
+ case ADE_AGENT_MEMORY:shell_launch(9);return 1;
+ case ADE_AGENT_MODELS:shell_launch(1);return 1;
  case ADE_AGENT_DIM:case ADE_AGENT_STANDARD:
-  dim_background=action==ADE_AGENT_DIM;ade_agent_reset(&user_agent);desktop_draw();return;
+  dim_background=action==ADE_AGENT_DIM;ade_agent_reset(&user_agent);return 1;
  case ADE_AGENT_CHAT:{
   unsigned n=user_agent.length;const char*input=user_agent.input;
-  /* Keep model output separate from OS actions. Only prefill, never auto-send. */
   if(n==6&&input[0]=='a'&&input[1]=='s'&&input[2]=='k'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
   if(n==6&&input[0]=='h'&&input[1]=='o'&&input[2]=='i'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
   for(unsigned i=0;i<n;i++)chat_prompt[i]=input[i];
-  chat_len=n;chat_prompt[n]=0;shell_launch(0);return;
+  chat_len=n;chat_prompt[n]=0;shell_launch(0);return 1;
  }
- default:return;
+ default:return 0;
  }
+}
+static void agent_submit(void){
+ if(user_agent.pending==ADE_AGENT_NONE){last_agent_status=ADE_BROKER_NONE;ade_agent_preview(&user_agent);desktop_draw();return;}
+ if(user_agent.pending==ADE_AGENT_UNSUPPORTED){desktop_draw();return;}
+ last_agent_status=ade_broker_execute(&user_broker,&user_agent,agent_dispatch,0);desktop_draw();
 }
 static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
  panel(h,r.x,r.y,r.w,r.h,ADE_PRIMARY,ADE_PANEL);
@@ -547,8 +553,8 @@ static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
  title_clipped(h,r.x+26,r.y+70,r.w-52,user_agent.length?user_agent.input:"Try: open files");
  for(unsigned i=0;i<6;i++){AdeShellRect q=agent_button(r,i);panel(h,q.x,q.y,q.w,q.h,ADE_BORDER,ADE_ELEVATED);title_clipped(h,q.x+10,q.y+8,q.w-20,agent_examples[i]);}
  panel(h,r.x+16,r.y+200,r.w-32,70,ADE_BORDER,ADE_SURFACE);
- title(h,r.x+26,r.y+208,user_agent.pending==ADE_AGENT_NONE?"Preview your request with Enter":ade_agent_label(user_agent.pending));
- title_clipped(h,r.x+26,r.y+235,r.w-52,user_agent.pending==ADE_AGENT_UNSUPPORTED?"Try a suggested action or ask AI explicitly.":user_agent.pending==ADE_AGENT_NONE?"Local actions only. Nothing runs without approval.":"Confirm with Enter or click Apply");
+ title(h,r.x+26,r.y+208,user_agent.pending==ADE_AGENT_NONE?(last_agent_status?ade_broker_status(last_agent_status):"Preview your request with Enter"):ade_agent_label(user_agent.pending));
+ title_clipped(h,r.x+26,r.y+235,r.w-52,user_agent.pending==ADE_AGENT_UNSUPPORTED?"Try a suggested action or ask AI explicitly.":user_agent.pending==ADE_AGENT_NONE?"Local actions only. Nothing runs without approval.":!(user_broker.allowed&ade_broker_scope(user_agent.pending))?"Blocked by AI Privacy permissions":"Confirm with Enter or click Apply");
  panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title(h,r.x+28,r.y+285,user_agent.pending?"Apply":"Preview");
  panel(h,r.x+158,r.y+278,110,36,ADE_BORDER,ADE_ELEVATED);title(h,r.x+170,r.y+285,"Clear");
  title(h,r.x+18,r.y+324,"Recent approved actions (this session)");
@@ -806,7 +812,7 @@ static void terminal_start(const UefiBoot*h){
  term_x=term_left;term_y=term_top;
 }
 static void open_terminal(void){desktop=0;terminal_mode=1;terminal_started=0;gop_put(0);gop_put('a');gop_put('i');gop_put('>');gop_put(' ');if(mouse_x<0){mouse_x=(int)uefi_boot->width/2;mouse_y=(int)uefi_boot->height/2;}cursor_draw(uefi_boot);}
-void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;ai_provider_init(&user_provider);ade_windows_init(&desktop_windows);desktop_window_open(3);desktop_window_open(1);desktop_window_open(2);desktop_draw();}
+void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;ai_provider_init(&user_provider);ade_broker_init(&user_broker);last_agent_status=ADE_BROKER_NONE;ade_windows_init(&desktop_windows);desktop_window_open(3);desktop_window_open(1);desktop_window_open(2);desktop_draw();}
 /* Update only chat content for keystrokes and streamed output. Preserve the
    software cursor when it overlaps a dirty rectangle. */
 static void chat_update(int input){
@@ -870,6 +876,7 @@ int gop_key(char c){
   if((unsigned char)c>=32&&(unsigned char)c<127&&chat_len+1<sizeof chat_prompt){chat_prompt[chat_len++]=c;chat_prompt[chat_len]=0;chat_update(1);}return 1;
  }
  if(screen==7&&c>='1'&&c<='4'){api_tab=c-'1';desktop_draw();return 1;}
+ if(screen==4&&settings_tab==4){unsigned scope=c=='f'||c=='F'?ADE_SCOPE_FILES:c=='d'||c=='D'?ADE_SCOPE_DIAGNOSTICS:c=='s'||c=='S'?ADE_SCOPE_SETTINGS:c=='w'||c=='W'?ADE_SCOPE_APPEARANCE:c=='c'||c=='C'?ADE_SCOPE_CHAT:0;if(scope){ade_broker_set_scope(&user_broker,&user_agent,scope,!(user_broker.allowed&scope));desktop_draw();return 1;}}
  if(screen==4&&(c=='b'||c=='B')&&settings_tab==0){dim_background=!dim_background;desktop_draw();return 1;}
  if(screen==4&&c>='1'&&c<='5'){settings_tab=c-'1';desktop_draw();return 1;}
  if(screen==3&&(c=='d'||c=='D')){network_dns_test();desktop_draw();return 1;}
@@ -968,6 +975,11 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   }
   if(screen==4&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24;
    if(mouse_y>=150&&mouse_y<192&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+area-5)){settings_tab=((unsigned)mouse_x-left-5)/((area-10)/5);if(settings_tab>4)settings_tab=4;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
+   if(settings_tab==4&&mouse_y>=310&&mouse_y<490&&mouse_x>=(int)(left+18)&&mouse_x<(int)(left+(area*55)/100-18)){
+    unsigned row=(unsigned)(mouse_y-310)/36;
+    if((mouse_y-310)%36<30){unsigned scope=1u<<row;ade_broker_set_scope(&user_broker,&user_agent,scope,!(user_broker.allowed&scope));desktop_draw();}
+    mouse_buttons=buttons;cursor_draw(h);return;
+   }
    if(settings_tab==0&&mouse_y>=405&&mouse_y<443&&mouse_x>=(int)(left+18)&&mouse_x<(int)(left+208)){dim_background=!dim_background;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
   }
   if(screen==2&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24,mainw=area-272;

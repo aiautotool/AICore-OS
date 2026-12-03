@@ -201,8 +201,11 @@ with tempfile.TemporaryDirectory() as td:
     hmp('sendkey esc');time.sleep(1);hmp('sendkey slash');time.sleep(1)
     for char in 'notpresent':hmp('sendkey '+char);time.sleep(.15)
     empty_filter=(ROOT/'build/uefi-gui-files-empty-filter.ppm').resolve();hmp('screendump '+str(empty_filter))
-    assert kernel_filter.read_bytes()!=empty_filter.read_bytes(),'file search framebuffer did not change'
-    print('PASS boot catalog search interaction (framebuffer change)')
+    kw,kh,kp=ppm(kernel_filter);ew,eh,ep=ppm(empty_filter)
+    assert (kw,kh)==(ew,eh) and kh>270
+    # Compare the result rows, excluding the query field and result count.
+    assert kp[232*kw*3:266*kw*3]!=ep[232*ew*3:266*ew*3],'file search result row did not change'
+    print('PASS boot catalog search interaction (result row change)')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

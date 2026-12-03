@@ -57,7 +57,7 @@ static void snapshot_root(File *root,UefiBoot *h){
   if(ok==2)continue;
   if(ok!=1){partial=1;continue;}
   if(h->catalog_count==UEFI_CATALOG_CAP)return;
-  h->catalog[h->catalog_count++]=e;
+  copy(&h->catalog[h->catalog_count++],&e,sizeof e);
  }
 }
 typedef struct {unsigned char ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstr;} Elf;

@@ -10,7 +10,9 @@ static inline uint64_t catalog_le64(const unsigned char *p){
 static inline int catalog_decode(const unsigned char *p,size_t n,UefiCatalogEntry *out){
  if(!p||!out||n<82)return 0;
  uint64_t size=catalog_le64(p);if(size<82||size>n||(size&1))return 0;
- UefiCatalogEntry entry={0};entry.bytes=catalog_le64(p+8);
+ UefiCatalogEntry entry;volatile unsigned char *clear=(volatile unsigned char *)&entry;
+ for(size_t i=0;i<sizeof entry;i++)clear[i]=0;
+ entry.bytes=catalog_le64(p+8);
  entry.directory=(catalog_le64(p+72)&16)!=0;
  unsigned used=0,terminated=0;
  for(size_t i=80;i+1<size;i+=2){
@@ -26,7 +28,10 @@ static inline int catalog_decode(const unsigned char *p,size_t n,UefiCatalogEntr
  }
  if(!terminated||!used)return 0;
  if(entry.name[0]=='.'&&(!entry.name[1]||(entry.name[1]=='.'&&!entry.name[2])))return 2;
- *out=entry;return 1;
+ volatile unsigned char *dst=(volatile unsigned char *)out;
+ const unsigned char *src=(const unsigned char *)&entry;
+ for(size_t i=0;i<sizeof entry;i++)dst[i]=src[i];
+ return 1;
 }
 static inline unsigned catalog_count(const UefiBoot *h){
  return h&&h->catalog_version==UEFI_CATALOG_VERSION&&h->catalog_count<=UEFI_CATALOG_CAP&&

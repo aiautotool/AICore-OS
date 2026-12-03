@@ -1,5 +1,13 @@
 #include "window.h"
 void ade_windows_init(AdeWindows *wm){if(wm)*wm=(AdeWindows){.dragging=-1};}
+static AdeWindow *find(AdeWindows *wm,unsigned id){
+ if(wm)for(unsigned i=0;i<wm->count;i++)if(wm->windows[i].id==id)return &wm->windows[i];
+ return 0;
+}
+static void normal_geometry(AdeWindow *w){
+ if(!w->maximized)return;
+ w->x=w->restore_x;w->y=w->restore_y;w->w=w->restore_w;w->h=w->restore_h;w->maximized=0;
+}
 int ade_window_raise(AdeWindows *wm,unsigned id){
  if(!wm)return 0;
  for(unsigned i=0;i<wm->count;i++)if(wm->windows[i].id==id&&wm->windows[i].visible){
@@ -8,15 +16,34 @@ int ade_window_raise(AdeWindows *wm,unsigned id){
  return 0;
 }
 int ade_window_open(AdeWindows *wm,unsigned id,int x,int y,int w,int h){
- if(!wm||!id||w<100||h<80)return 0;
- for(unsigned i=0;i<wm->count;i++)if(wm->windows[i].id==id){wm->windows[i].visible=1;return ade_window_raise(wm,id);}
- if(wm->count==ADE_WINDOW_LIMIT)return 0;
- wm->windows[wm->count++]=(AdeWindow){x,y,w,h,id,1};return 1;
+ if(!wm||!id||id>2147483647u||w<100||h<80)return 0;
+ AdeWindow *existing=find(wm,id);
+ if(existing){existing->visible=1;existing->minimized=0;return ade_window_raise(wm,id);}
+ if(wm->count==ADE_WINDOW_LIMIT){
+  unsigned i=0;while(i<wm->count&&(wm->windows[i].visible||wm->windows[i].minimized))i++;
+  if(i==wm->count)return 0;
+  for(unsigned j=i;j+1<wm->count;j++)wm->windows[j]=wm->windows[j+1];
+  wm->count--;
+ }
+ wm->windows[wm->count++]=(AdeWindow){.x=x,.y=y,.w=w,.h=h,.id=id,.visible=1};return 1;
 }
 int ade_window_close(AdeWindows *wm,unsigned id){
- if(!wm)return 0;
- for(unsigned i=0;i<wm->count;i++)if(wm->windows[i].id==id&&wm->windows[i].visible){wm->windows[i].visible=0;wm->dragging=-1;return 1;}
- return 0;
+ AdeWindow *w=find(wm,id);if(!w||(!w->visible&&!w->minimized))return 0;
+ normal_geometry(w);w->visible=0;w->minimized=0;if(wm->dragging==(int)id)wm->dragging=-1;return 1;
+}
+int ade_window_minimize(AdeWindows *wm,unsigned id){
+ AdeWindow *w=find(wm,id);if(!w||!w->visible)return 0;
+ w->visible=0;w->minimized=1;if(wm->dragging==(int)id)wm->dragging=-1;return 1;
+}
+int ade_window_toggle_maximize(AdeWindows *wm,unsigned id,int width,int height){
+ AdeWindow *w=find(wm,id);if(!w||!w->visible||width<400||height<300)return 0;
+ if(w->maximized){normal_geometry(w);}
+ else {w->restore_x=w->x;w->restore_y=w->y;w->restore_w=w->w;w->restore_h=w->h;
+  /* Leave the top bar, shortcut rail and dock available. */
+  w->x=160;w->y=62;w->w=width-168;w->h=height-137;w->maximized=1;
+ }
+ if(wm->dragging==(int)id)wm->dragging=-1;
+ return ade_window_raise(wm,id);
 }
 int ade_window_hit(const AdeWindows *wm,int x,int y){
  if(!wm)return -1;
@@ -25,10 +52,24 @@ int ade_window_hit(const AdeWindows *wm,int x,int y){
 int ade_window_pointer(AdeWindows *wm,int x,int y,int down,int pressed,int width,int height){
  if(!wm)return 0;
  if(!down){wm->dragging=-1;return 0;}
- if(pressed){int i=ade_window_hit(wm,x,y);if(i<0)return 0;unsigned id=wm->windows[i].id;ade_window_raise(wm,id);AdeWindow *w=&wm->windows[wm->count-1];
-  if(y<w->y+34&&x>=w->x+w->w-34){ade_window_close(wm,id);return 1;}
-  if(y<w->y+34){wm->dragging=(int)id;wm->dx=x-w->x;wm->dy=y-w->y;}return 1;
+ if(pressed){wm->dragging=-1;int i=ade_window_hit(wm,x,y);if(i<0)return 0;unsigned id=wm->windows[i].id;ade_window_raise(wm,id);AdeWindow *w=&wm->windows[wm->count-1];
+  if((int64_t)y-w->y<ADE_TITLE_HEIGHT){int64_t right=(int64_t)w->x+w->w-x;
+   if(right<=ADE_CONTROL_WIDTH){ade_window_close(wm,id);return 1;}
+   if(w->w>=160&&right<=2*ADE_CONTROL_WIDTH){ade_window_toggle_maximize(wm,id,width,height);return 1;}
+   if(w->w>=160&&right<=3*ADE_CONTROL_WIDTH){ade_window_minimize(wm,id);return 1;}
+   if(!w->maximized){wm->dragging=(int)id;wm->dx=x-w->x;wm->dy=y-w->y;}
+  }return 1;
  }
- if(wm->dragging>=0){for(unsigned i=0;i<wm->count;i++){AdeWindow *w=&wm->windows[i];if(w->visible&&w->id==(unsigned)wm->dragging){int nx=x-wm->dx,ny=y-wm->dy;int maxx=width-w->w,maxy=height-w->h;if(maxx<0)maxx=0;if(maxy<54)maxy=54;if(nx<0)nx=0;if(ny<54)ny=54;if(nx>maxx)nx=maxx;if(ny>maxy)ny=maxy;if(w->x==nx&&w->y==ny)return 0;w->x=nx;w->y=ny;return 1;}}wm->dragging=-1;}
+ if(wm->dragging>=0){AdeWindow *w=find(wm,(unsigned)wm->dragging);if(w&&w->visible&&!w->maximized){
+  int64_t nx=(int64_t)x-wm->dx,ny=(int64_t)y-wm->dy,maxx=(int64_t)width-w->w,maxy=(int64_t)height-w->h;
+  if(maxx<0)maxx=0;
+  if(maxy<54)maxy=54;
+  if(nx<0)nx=0;
+  if(ny<54)ny=54;
+  if(nx>maxx)nx=maxx;
+  if(ny>maxy)ny=maxy;
+  if(w->x==nx&&w->y==ny)return 0;
+  w->x=(int)nx;w->y=(int)ny;return 1;
+ }wm->dragging=-1;}
  return 0;
 }

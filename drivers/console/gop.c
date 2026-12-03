@@ -81,7 +81,7 @@ static void title_clipped(const UefiBoot*h,unsigned x,unsigned y,unsigned width,
  char buf[128];unsigned n=ade_text_fit(s,width,sizeof buf-1);
  int clipped=s[n]!=0;
  unsigned dots=2*inter_advance['.'-32]+16;
- if(clipped&&width>=dots)n=ade_text_fit(s,width-dots+16,sizeof buf-4);
+ if(clipped&&width>=dots)n=ade_text_fit(s,width-dots,sizeof buf-4);
  for(unsigned i=0;i<n;i++)buf[i]=s[i];
  if(clipped&&width>=dots){buf[n++]='.';buf[n++]='.';buf[n++]='.';}
  buf[n]=0;title(h,x,y,buf);

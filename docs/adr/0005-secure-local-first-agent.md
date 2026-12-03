@@ -171,3 +171,13 @@ and selected labels are localized; chat backspace preserves scalar boundaries.
 The host desktop-font-test covers widths, malformed input and glyph presence.
 This is not full Unicode shaping, grapheme segmentation or full localization.
 Visual fidelity and actual UEFI framebuffer interaction still need acceptance.
+
+## Checkpoint: typography build and guest acceptance
+
+The combined BIOS workflow also builds UEFI and must install python3-pil.
+Both x86 workflows now include the font dependency and desktop-font-test.
+FONT_PYTHON selects the interpreter for font generation (default python3).
+The guest test adds PS/2 Telex input, preview and confirmed Files route parity,
+with PPM captures of the typed and preview states. The clipping budget reserves
+ellipsis width conservatively. CI and visual inspection remain separate gates;
+no full Unicode shaping, new privileges or cloud egress is claimed.

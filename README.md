@@ -42,7 +42,7 @@ Ví dụ cho Debian/Ubuntu x86-64. Các lệnh build dùng GCC/binutils x86; tr�
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y gcc binutils clang lld make python3 python3-numpy qemu-system-x86 ovmf
+sudo apt-get install -y gcc binutils clang lld make python3 python3-numpy python3-pil qemu-system-x86 ovmf
 
 make all uefi gguf-chat-test
 make usb-image

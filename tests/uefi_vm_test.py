@@ -146,6 +146,22 @@ with tempfile.TemporaryDirectory() as td:
     opened=(ROOT/'build/uefi-gui-assistant-files.ppm').resolve();hmp('screendump '+str(opened))
     aw,ah,ap=ppm(opened);assert (aw,ah)==(dw,dh) and ap[54*aw*3:]==dp[54*dw*3:],'assistant did not open Files after confirmation'
     print('PASS assistant typed request, preview, confirmation and Files route parity')
+    # Exercise the actual PS/2 -> Telex -> UTF-8 renderer -> broker path.
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey ctrl-g');time.sleep(1)
+    hmp('sendkey tab');time.sleep(.5)
+    for key in ('m','o','w','r','spc','t','e','e','p','j'):hmp('sendkey '+key);time.sleep(.15)
+    vn_input=(ROOT/'build/uefi-gui-assistant-vietnamese.ppm').resolve();hmp('screendump '+str(vn_input))
+    hmp('sendkey ret');time.sleep(1)
+    vn_preview=(ROOT/'build/uefi-gui-assistant-vietnamese-preview.ppm').resolve();hmp('screendump '+str(vn_preview))
+    assert vn_input.read_bytes()!=vn_preview.read_bytes(),'Vietnamese preview did not change'
+    hmp('sendkey ret');time.sleep(2)
+    vn_files=(ROOT/'build/uefi-gui-assistant-vietnamese-files.ppm').resolve();hmp('screendump '+str(vn_files))
+    vw,vh,vp=ppm(vn_files);assert (vw,vh)==(dw,dh) and vp[54*vw*3:]==dp[54*dw*3:],'Telex request failed to open Files'
+    print('PASS PS/2 Telex Vietnamese request and confirmed Files route parity')
+    # Restore ASCII mode before the following permission tests.
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey ctrl-g');time.sleep(1)
+    hmp('sendkey tab');time.sleep(.5);hmp('sendkey esc');time.sleep(1)
+    hmp('sendkey f');time.sleep(1)
     hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(2)
     privacy=(ROOT/'build/uefi-gui-ai-privacy.ppm').resolve();hmp('screendump '+str(privacy))
     hmp('sendkey 1');time.sleep(1)

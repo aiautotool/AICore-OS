@@ -264,8 +264,9 @@ usb-image-with-model: uefi
 	$(if $(MODEL),:,python3 tools/default_model.py)
 	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
 
+FONT_PYTHON ?= python3
 build/inter_vietnamese.h: tools/vietnamese_font.py assets/fonts/Inter.ttf | build
-	python3 tools/vietnamese_font.py assets/fonts/Inter.ttf $@
+	$(FONT_PYTHON) tools/vietnamese_font.py assets/fonts/Inter.ttf $@
 .PHONY: desktop-font-test
 desktop-font-test: build/inter_vietnamese.h
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/console -Ibuild tests/desktop_font_test.c -o build/desktop-font-test

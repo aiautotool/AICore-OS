@@ -35,5 +35,22 @@ int main(void){
  assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);
  ade_agent_reset(&a);for(unsigned i=0;i<ADE_AGENT_INPUT_CAP-1;i++)assert(ade_agent_edit(&a,'a'));
  assert(!ade_agent_edit(&a,'b')&&a.input[ADE_AGENT_INPUT_CAP-1]==0);
+ ade_agent_reset(&a);
+ assert(ade_agent_insert_utf8(&a,"Mở tệp")&&a.length==9);
+ assert(ade_agent_preview(&a)==ADE_AGENT_FILES);
+ assert(!ade_agent_insert_utf8(&a,"\xe1")&&a.length==9&&a.pending==ADE_AGENT_FILES);
+ assert(!ade_agent_insert_utf8(&a,"\xc0\xaf")&&a.pending==ADE_AGENT_FILES);
+ assert(!ade_agent_insert_utf8(&a,"\xe2\x80\xae")&&a.pending==ADE_AGENT_FILES);
+ assert(ade_agent_edit(&a,8)&&a.length==8&&a.pending==ADE_AGENT_NONE);
+ assert(ade_agent_edit(&a,8)&&a.length==5&&a.input[5]==0&&a.input[6]==0&&a.input[7]==0);
+ assert(ade_agent_insert_utf8(&a,"ệp")&&ade_agent_preview(&a)==ADE_AGENT_FILES);
+ assert(ade_agent_confirm(&a)==ADE_AGENT_FILES);
+ ade_agent_reset(&a);
+ assert(ade_agent_insert_utf8(&a,"😀")&&a.length==4);
+ assert(ade_agent_edit(&a,8)&&a.length==0&&a.input[0]==0);
+ for(unsigned i=0;i<ADE_AGENT_INPUT_CAP-3;i++)assert(ade_agent_edit(&a,'a'));
+ assert(!ade_agent_insert_utf8(&a,"ệ")&&a.length==ADE_AGENT_INPUT_CAP-3);
+ assert(ade_agent_insert_utf8(&a,"é")&&a.length==ADE_AGENT_INPUT_CAP-1);
+ assert(!ade_agent_insert_utf8(&a,"x")&&a.input[ADE_AGENT_INPUT_CAP-1]==0);
  puts("PASS bounded agent input, safe intent allowlist, preview, confirmation, cancellation and history");
 }

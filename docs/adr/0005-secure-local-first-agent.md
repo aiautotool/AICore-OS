@@ -124,3 +124,12 @@ and respond 403. BIOS and ARM legacy development paths are unchanged; serial
 and physical access are outside this boundary. UEFI regression exercises the
 default 403, console opt-in, existing API tests and revocation. No cloud transport,
 TLS, persistent credential storage, authentication or rate limiting is claimed.
+
+## Regression checkpoint: BIOS host harness
+
+The BIOS loader reads 384 sectors, but both low-address host harnesses still
+copied only 256 sectors. The 158036-byte kernel exceeded that old 128 KiB
+limit, truncating model constants and code. Match the actual BIOS loader
+and require successful kernel selftests before REST inference assertions.
+This fixes a test harness mismatch, not a change to the bootloader or model.
+Full BIOS/QEMU regression remains required.

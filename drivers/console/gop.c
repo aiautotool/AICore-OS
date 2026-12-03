@@ -23,6 +23,7 @@ static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
 static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
+static AdeWorkflow user_workflow;
 static int agent_telex;
 static AdeBroker user_broker;
 static AdeBrokerStatus last_agent_status;
@@ -491,7 +492,7 @@ static void desktop_task_shelf(const UefiBoot *h){
   title_clipped(h,bx+8,y+6,118,names[i]);
  }
 }
-static void shell_close(void){launcher_open=search_open=quick_open=agent_open=0;quick_selected=0;ade_search_reset(&app_search);ade_agent_reset(&user_agent);}
+static void shell_close(void){launcher_open=search_open=quick_open=agent_open=0;quick_selected=0;ade_search_reset(&app_search);ade_workflow_cancel(&user_workflow);ade_agent_reset(&user_agent);}
 static void shell_toggle(int mode){
  if(!ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w)return;
  int already=mode==1?launcher_open&&!search_open:mode==2?search_open:mode==3?quick_open:agent_open;
@@ -511,14 +512,14 @@ static void quick_activate(unsigned i){
  if(i>=6)return;
  if(!i){dim_background=!dim_background;desktop_draw();}else shell_launch(apps[i]);
 }
-static const char *agent_examples[]={"Mở tệp","Kiểm tra mạng","Kiểm tra RAM","Mở cài đặt","Làm tối hình nền","Hỏi AI"};
+static const char *agent_examples[]={"Mở tệp","Kiểm tra mạng","Kiểm tra RAM","Mở cài đặt","Làm tối hình nền và mở tệp","Hỏi AI"};
 static AdeShellRect agent_button(AdeShellRect r,unsigned i){
  int w=(r.w-48)/3;
  return (AdeShellRect){r.x+16+(int)(i%3)*(w+8),r.y+108+(int)(i/3)*44,w,38};
 }
 static void agent_request(const char *s){
- ade_agent_reset(&user_agent);
- if(ade_agent_insert_utf8(&user_agent,s))ade_agent_preview(&user_agent);
+ ade_workflow_cancel(&user_workflow);ade_agent_reset(&user_agent);
+ if(ade_agent_insert_utf8(&user_agent,s)&&!ade_workflow_preview(&user_workflow,&user_agent))ade_agent_preview(&user_agent);
  desktop_draw();
 }
 static int agent_dispatch(AdeAgentAction action,void *ctx){
@@ -530,7 +531,7 @@ static int agent_dispatch(AdeAgentAction action,void *ctx){
  case ADE_AGENT_MEMORY:shell_launch(9);return 1;
  case ADE_AGENT_MODELS:shell_launch(1);return 1;
  case ADE_AGENT_DIM:case ADE_AGENT_STANDARD:
-  dim_background=action==ADE_AGENT_DIM;ade_agent_reset(&user_agent);return 1;
+  dim_background=action==ADE_AGENT_DIM;if(!user_workflow.count)ade_agent_reset(&user_agent);return 1;
  case ADE_AGENT_CHAT:{
   unsigned n=user_agent.length;const char*input=user_agent.input;
   if(n==6&&input[0]=='a'&&input[1]=='s'&&input[2]=='k'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
@@ -543,7 +544,8 @@ static int agent_dispatch(AdeAgentAction action,void *ctx){
  }
 }
 static void agent_submit(void){
- if(user_agent.pending==ADE_AGENT_NONE){last_agent_status=ADE_BROKER_NONE;ade_agent_preview(&user_agent);desktop_draw();return;}
+ if(user_workflow.count){last_agent_status=ade_workflow_step(&user_workflow,&user_broker,&user_agent,agent_dispatch,0);desktop_draw();return;}
+ if(user_agent.pending==ADE_AGENT_NONE){last_agent_status=ADE_BROKER_NONE;if(!ade_workflow_preview(&user_workflow,&user_agent))ade_agent_preview(&user_agent);desktop_draw();return;}
  if(user_agent.pending==ADE_AGENT_UNSUPPORTED){desktop_draw();return;}
  last_agent_status=ade_broker_execute(&user_broker,&user_agent,agent_dispatch,0);desktop_draw();
 }
@@ -553,11 +555,16 @@ static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
  title_clipped(h,r.x+18,r.y+36,r.w-36,"AI cục bộ - không tự chuyển cloud");
  rounded(h,r.x+16,r.y+62,r.w-32,38,ADE_RADIUS_CONTROL,ADE_ELEVATED);
  title_clipped(h,r.x+26,r.y+70,r.w-52,user_agent.length?user_agent.input:"Thử: Mở tệp");
- for(unsigned i=0;i<6;i++){AdeShellRect q=agent_button(r,i);panel(h,q.x,q.y,q.w,q.h,ADE_BORDER,ADE_ELEVATED);title_clipped(h,q.x+10,q.y+8,q.w-20,agent_examples[i]);}
+ for(unsigned i=0;i<6;i++){AdeShellRect q=agent_button(r,i);panel(h,q.x,q.y,q.w,q.h,ADE_BORDER,ADE_ELEVATED);title_clipped(h,q.x+10,q.y+8,q.w-20,i==4?"Hình nền + Files":agent_examples[i]);}
  panel(h,r.x+16,r.y+200,r.w-32,70,ADE_BORDER,ADE_SURFACE);
+ if(user_workflow.count){
+  title_clipped(h,r.x+26,r.y+208,r.w-52,user_workflow.steps[0]==ADE_AGENT_DIM?(user_workflow.next==0?"> 1. Làm tối hình nền":"1. Đã gửi: Làm tối hình nền"):(user_workflow.next==0?"> 1. Khôi phục hình nền":"1. Đã gửi: Khôi phục hình nền"));
+  title_clipped(h,r.x+26,r.y+235,r.w-52,user_workflow.steps[1]==ADE_AGENT_FILES?(user_workflow.next==1?"> 2. Mở tệp":"2. Mở tệp"):(user_workflow.next==1?"> 2. Mở cài đặt":"2. Mở cài đặt"));
+ }else{
  title(h,r.x+26,r.y+208,user_agent.pending==ADE_AGENT_NONE?(last_agent_status?ade_broker_status(last_agent_status):"Preview your request with Enter"):ade_agent_label(user_agent.pending));
  title_clipped(h,r.x+26,r.y+235,r.w-52,user_agent.pending==ADE_AGENT_UNSUPPORTED?"Try a suggested action or ask AI explicitly.":user_agent.pending==ADE_AGENT_NONE?"Local actions only. Nothing runs without approval.":!(user_broker.allowed&ade_broker_scope(user_agent.pending))?"Blocked by AI Privacy permissions":"Confirm with Enter or click Apply");
- panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title(h,r.x+28,r.y+285,user_agent.pending?"Xác nhận":"Xem trước");
+ }
+ panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title_clipped(h,r.x+28,r.y+285,108,user_workflow.count?(!ade_workflow_allowed(&user_workflow,&user_broker)?"Bị chặn":user_workflow.next?"Duyệt bước 2":"Duyệt bước 1"):user_agent.pending?"Xác nhận":"Xem trước");
  panel(h,r.x+158,r.y+278,110,36,ADE_BORDER,ADE_ELEVATED);title(h,r.x+170,r.y+285,"Xóa");
  title_clipped(h,r.x+18,r.y+324,r.w-36,"Thao tác đã duyệt trong phiên");
  if(user_agent.history_count){
@@ -570,7 +577,7 @@ static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
 static int agent_pointer(AdeShellRect r,int px,int py){
  for(unsigned i=0;i<6;i++)if(ade_shell_contains(agent_button(r,i),px,py)){agent_request(agent_examples[i]);return 1;}
  if(ade_shell_contains((AdeShellRect){r.x+16,r.y+278,132,36},px,py)){agent_submit();return 1;}
- if(ade_shell_contains((AdeShellRect){r.x+158,r.y+278,110,36},px,py)){ade_agent_reset(&user_agent);desktop_draw();return 1;}
+ if(ade_shell_contains((AdeShellRect){r.x+158,r.y+278,110,36},px,py)){ade_workflow_cancel(&user_workflow);ade_agent_reset(&user_agent);desktop_draw();return 1;}
  return 1;
 }
 static void shell_overlay_draw(const UefiBoot*h){
@@ -607,8 +614,8 @@ static int shell_key(char c){
   if(c==27){shell_close();desktop_draw();}
   else if(c==11){shell_toggle(2);desktop_draw();}
   else if(c==10||c==13)agent_submit();
-  else if(c==9){agent_telex=!agent_telex;user_agent.pending=ADE_AGENT_NONE;desktop_draw();}
-  else if(agent_telex?ade_agent_telex_edit(&user_agent,(unsigned char)c):ade_agent_edit(&user_agent,(unsigned char)c))desktop_draw();
+  else if(c==9){agent_telex=!agent_telex;ade_workflow_cancel(&user_workflow);user_agent.pending=ADE_AGENT_NONE;desktop_draw();}
+  else if(agent_telex?ade_agent_telex_edit(&user_agent,(unsigned char)c):ade_agent_edit(&user_agent,(unsigned char)c)){ade_workflow_cancel(&user_workflow);desktop_draw();}
   return 1;
  }
  if(c==11){if(ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w){screen=0;shell_toggle(2);desktop_draw();}return 1;}

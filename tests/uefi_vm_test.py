@@ -181,6 +181,20 @@ with tempfile.TemporaryDirectory() as td:
     allowed=(ROOT/'build/uefi-gui-assistant-allowed.ppm').resolve();hmp('screendump '+str(allowed))
     rw,rh,rp=ppm(allowed);assert (rw,rh)==(dw,dh) and rp[54*rw*3:]==dp[54*dw*3:],'restored Files scope did not open Files'
     print('PASS assistant scope revoke and restore interaction')
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey ctrl-g');time.sleep(1)
+    for char in 'normal wallpaper and open files':
+     hmp('sendkey '+('spc' if char==' ' else char));time.sleep(.12)
+    hmp('sendkey ret');time.sleep(1)
+    workflow_preview=(ROOT/'build/uefi-gui-workflow-preview.ppm').resolve();hmp('screendump '+str(workflow_preview))
+    hmp('sendkey ret');time.sleep(1)
+    workflow_step=(ROOT/'build/uefi-gui-workflow-step1.ppm').resolve();hmp('screendump '+str(workflow_step))
+    ww,wh,wp=ppm(workflow_step)
+    assert (ww,wh)==(dw,dh) and wp[54*ww*3:]!=dp[54*dw*3:],'workflow skipped step confirmation'
+    assert workflow_preview.read_bytes()!=workflow_step.read_bytes(),'workflow did not advance'
+    hmp('sendkey ret');time.sleep(2)
+    workflow_done=(ROOT/'build/uefi-gui-workflow-files.ppm').resolve();hmp('screendump '+str(workflow_done))
+    ww,wh,wp=ppm(workflow_done);assert (ww,wh)==(dw,dh) and wp[54*ww*3:]==dp[54*dw*3:],'workflow failed to open Files'
+    print('PASS native two-step workflow with separate confirmations')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

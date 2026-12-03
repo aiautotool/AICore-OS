@@ -13,6 +13,12 @@ void ade_broker_init(AdeBroker *b);
 unsigned ade_broker_scope(AdeAgentAction action);
 int ade_broker_set_scope(AdeBroker *b,AdeAgent *a,unsigned scope,int allow);
 AdeBrokerStatus ade_broker_execute(AdeBroker *b,AdeAgent *a,AdeDispatch dispatch,void *ctx);
+/* A volatile two-step plan; one explicit confirmation consumes one step. */
+typedef struct {AdeAgentAction steps[2];unsigned count,next;} AdeWorkflow;
+void ade_workflow_cancel(AdeWorkflow *w);
+int ade_workflow_preview(AdeWorkflow *w,AdeAgent *a);
+int ade_workflow_allowed(const AdeWorkflow *w,const AdeBroker *b);
+AdeBrokerStatus ade_workflow_step(AdeWorkflow *w,AdeBroker *b,AdeAgent *a,AdeDispatch dispatch,void *ctx);
 int ade_broker_recent(const AdeBroker *b,unsigned index,AdeAudit *out);
 const char *ade_broker_status(AdeBrokerStatus status);
 #endif

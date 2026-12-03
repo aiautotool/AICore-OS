@@ -20,6 +20,8 @@ int ade_agent_insert_utf8(AdeAgent *a,const char *text);
 /* Opt-in basic Telex composition, with ASCII mode available to the caller. */
 int ade_agent_telex_edit(AdeAgent *a,int key);
 AdeAgentAction ade_agent_parse(const char *input);
+/* Only exact, explicitly supported two-step consumer recipes. */
+int ade_agent_plan(const char *input,AdeAgentAction steps[2]);
 AdeAgentAction ade_agent_preview(AdeAgent *a);
 /* Take only a previously previewed action; edits revoke pending authorization. */
 AdeAgentAction ade_agent_confirm(AdeAgent *a);

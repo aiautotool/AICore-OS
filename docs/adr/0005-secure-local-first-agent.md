@@ -181,3 +181,17 @@ The guest test adds PS/2 Telex input, preview and confirmed Files route parity,
 with PPM captures of the typed and preview states. The clipping budget reserves
 ellipsis width conservatively. CI and visual inspection remain separate gates;
 no full Unicode shaping, new privileges or cloud egress is claimed.
+
+## Checkpoint: bounded consumer workflows
+
+Three exact two-step recipes (English or Vietnamese) combine an appearance
+change with opening Files or Settings. The preview shows both typed actions;
+each requires a separate user confirmation. Preflight checks remaining scopes,
+and each dispatch reuses the existing broker with a fresh single-action preview.
+Edits, mode changes, clearing or closing the overlay cancel the pending recipe;
+failures stop it, without pretending to undo an already dispatched action.
+Audit events remain in memory and report dispatch status, not completion of
+arbitrary file operations. The model cannot create or execute a recipe. Tests
+cover scope denial before the first action, cancellation, failed dispatch,
+input mutation, replay and separate QEMU confirmations. No cloud egress or
+new backend capabilities are introduced.

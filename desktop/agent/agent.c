@@ -169,6 +169,19 @@ AdeAgentAction ade_agent_parse(const char *input){
  if(prefix(norm,"ask ai ")||prefix(norm,"hoi ai ")||prefix(norm,"what ")||prefix(norm,"how ")||prefix(norm,"why ")||prefix(norm,"tai sao ")||prefix(norm,"la gi "))return ADE_AGENT_CHAT;
  return ADE_AGENT_UNSUPPORTED;
 }
+int ade_agent_plan(const char *input,AdeAgentAction steps[2]){
+ char norm[ADE_AGENT_INPUT_CAP];if(!steps||!normalize(input,norm))return 0;
+ if(equal(norm,"dim wallpaper and open files")||equal(norm,"lam toi hinh nen va mo tep")){
+  steps[0]=ADE_AGENT_DIM;steps[1]=ADE_AGENT_FILES;return 1;
+ }
+ if(equal(norm,"normal wallpaper and open settings")||equal(norm,"khoi phuc hinh nen va mo cai dat")){
+  steps[0]=ADE_AGENT_STANDARD;steps[1]=ADE_AGENT_SETTINGS;return 1;
+ }
+ if(equal(norm,"normal wallpaper and open files")||equal(norm,"khoi phuc hinh nen va mo tep")){
+  steps[0]=ADE_AGENT_STANDARD;steps[1]=ADE_AGENT_FILES;return 1;
+ }
+ return 0;
+}
 AdeAgentAction ade_agent_preview(AdeAgent *a){if(!a)return ADE_AGENT_NONE;a->pending=ade_agent_parse(a->input);return a->pending;}
 AdeAgentAction ade_agent_confirm(AdeAgent *a){
  if(!a)return ADE_AGENT_NONE;

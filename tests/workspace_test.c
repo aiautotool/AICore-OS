@@ -24,6 +24,18 @@ int main(void){
  assert(ws_move(&w,0,2)&&ws_mount(&w,d)&&w.files[0].state==2);
  assert(ws_move(&w,0,1)&&ws_move(&w,1,2)&&ws_move(&w,1,0));
  assert(ws_mount(&w,d)&&w.files[0].state==1&&!strcmp(w.files[0].name,"Today.txt")&&!w.files[1].state);
+ /* UTF-8 body round trip and malformed input rejection. */
+ const char vn[]="Tiếng Việt";
+ assert(ws_save(&w,1,"Vietnamese.txt",vn,sizeof vn-1));
+ assert(ws_mount(&w,d)&&!strcmp(w.files[1].text,vn));
+ assert(!ws_save(&w,1,"Vietnamese.txt","\xc0\xaf",2));
+ assert(!ws_save(&w,1,"Vietnamese.txt","\xed\xa0\x80",3));
+ assert(!ws_save(&w,1,"Vietnamese.txt","\xe1\xbb",2));
+ assert(!ws_save(&w,1,"Vietnamese.txt","\xc2\x85",2));
+ assert(ws_copy(&w,1,"Vietnamese-copy.txt"));
+ assert(ws_mount(&w,d)&&!strcmp(w.files[2].text,vn));
+ assert(ws_move(&w,2,2)&&ws_move(&w,2,0));
+ assert(ws_move(&w,1,2)&&ws_move(&w,1,0));
  memcpy(saved,disk,sizeof disk);
  /* Fault injection at each write and flush boundary: old or new complete version. */
  for(unsigned cut=1;cut<=WS_BANK_SECTORS+5;cut++){

@@ -1,14 +1,15 @@
 /* Local workspace view, included after GOP drawing helpers are declared. */
 static Workspace ws;
 static int file_write;
-static unsigned ws_selected,ws_trash,ws_mode,ws_field,ws_cursor,ws_pending,ws_discard;
+#include "text_edit.h"
+static unsigned ws_selected,ws_trash,ws_mode,ws_field,ws_cursor,ws_pending,ws_discard,ws_telex;
 static char ws_name[WS_NAME],ws_text[WS_TEXT];
 static const char *ws_message;
 static void ws_wipe(void *p,unsigned n){volatile unsigned char *b=p;while(n--)*b++=0;}
 static unsigned ws_len(const char *s){unsigned n=0;while(s[n])n++;return n;}
 static void ws_draft_clear(void){
  ws_wipe(ws_name,sizeof ws_name);ws_wipe(ws_text,sizeof ws_text);
- ws_mode=ws_field=ws_cursor=ws_pending=ws_discard=0;
+ ws_mode=ws_field=ws_cursor=ws_pending=ws_discard=ws_telex=0;
 }
 static void ws_close(void){ws_draft_clear();ws_wipe(&ws,sizeof ws);file_write=0;ws_selected=WS_FILES;ws_trash=0;ws_message=0;}
 static void ws_select(void){
@@ -34,18 +35,15 @@ static void ws_save_draft(void){
 static void ws_key(char c){
  if(ws_mode){
   if(c==19){ws_save_draft();return;}
+  if(c==20){ws_telex^=1;ws_discard=0;return;}
   if(c==27){if(ws_discard){ws_draft_clear();ws_select();ws_message="Đã bỏ bản nháp";}else{ws_discard=1;ws_message="Nhấn Esc lần nữa để bỏ bản nháp";}return;}
   if(c==9&&ws_mode==1){ws_field^=1;ws_cursor=ws_len(ws_field?ws_text:ws_name);ws_discard=0;return;}
-  char*s=ws_field?ws_text:ws_name;unsigned n=ws_len(s),cap=ws_field?WS_TEXT:WS_NAME;
-  if(c==3){if(ws_cursor){do{ws_cursor--;}while(ws_cursor&&((unsigned char)s[ws_cursor]&0xc0)==0x80);}return;}
-  if(c==4){if(ws_cursor<n){do{ws_cursor++;}while(ws_cursor<n&&((unsigned char)s[ws_cursor]&0xc0)==0x80);}return;}
-  if(c==8){if(!ws_cursor)return;unsigned end=ws_cursor;
-   do{ws_cursor--;}while(ws_cursor&&((unsigned char)s[ws_cursor]&0xc0)==0x80);
-   for(unsigned i=ws_cursor,j=end;j<=n;i++,j++)s[i]=s[j];}
-  else if(((unsigned char)c>=32&&(unsigned char)c<=126)||(ws_field&&c==10)){
-   if(n+1>=cap){ws_message="Đã đạt giới hạn";return;}
-   for(unsigned i=n+1;i>ws_cursor;i--)s[i]=s[i-1];s[ws_cursor++]=c;
-  }else return;
+  char*s=ws_field?ws_text:ws_name;unsigned cap=ws_field?WS_TEXT:WS_NAME;
+  if(!ade_text_edit(s,cap,&ws_cursor,(unsigned char)c,ws_telex,ws_field)){
+   if((unsigned char)c>=32&&(unsigned char)c<=126)ws_message="Không thể nhập thêm ký tự";
+   return;
+  }
+  if(c==3||c==4)return;
   ws_discard=0;ws_message="Chưa lưu - Ctrl+S để lưu";return;
  }
  if(ws_pending){
@@ -95,7 +93,8 @@ static void ws_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
    p=ui_add(info,"Byte: ");p=ui_num(p,n);ui_add(p," / 1975");title_clipped(h,x,ht-143,w,info);
   }
   ws_button(h,x,ht-126,bw,"Lưu");ws_button(h,x+bw+6,ht-126,bw,"Bỏ");
-  title_clipped(h,x,ht-66,w,"Tab: tên/nội dung | Ctrl+S: lưu | Esc: bỏ");
+  title_clipped(h,x,ht-66,w,ws_telex?"VI Telex | Ctrl+Space: EN | Ctrl+S: lưu":"EN | Ctrl+Space: VI | Ctrl+S: lưu");
+  ws_button(h,x+2*(bw+6),ht-126,bw,ws_telex?"VI":"EN");
  }else{
   title(h,x,150,ws_trash?"Thùng rác":"Tài liệu đã lưu");
   unsigned used=0;for(unsigned i=0;i<WS_FILES;i++)if(ws.files[i].state)used++;
@@ -122,7 +121,7 @@ static void ws_pointer(unsigned left,unsigned area,unsigned ht,int mx,int my){
  if(mx<(int)x||mx>=(int)(x+w))return;
  if(my>=(int)ht-126&&my<(int)ht-96){
   unsigned off=(unsigned)mx-x,slot=off/(bw+6);if(slot>=4||off%(bw+6)>=bw)return;
-  if(ws_mode){if(slot==0)ws_key(19);else if(slot==1)ws_key(27);}
+  if(ws_mode){if(slot==0)ws_key(19);else if(slot==1)ws_key(27);else if(slot==2)ws_key(20);}
   else if(ws_pending){if(slot<2)ws_key(slot==0?10:27);}
   else if(ws_trash){const char keys[]={10,'d','t','t'};ws_key(keys[slot]);}
   else {const char keys[]={'n','r','c','d'};ws_key(keys[slot]);}

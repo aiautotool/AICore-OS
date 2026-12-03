@@ -1,4 +1,5 @@
 #include "workspace.h"
+#include "../desktop/files/text_edit.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,7 +15,23 @@ static void init(void){
  uint32_t v=~crc(crc(~0u,disk[1]+8,8),disk[2],WS_BANK_SECTORS*512);
  for(unsigned i=0;i<4;i++)disk[1][16+i]=(unsigned char)(v>>(8*i));
 }
+static void type(char*s,unsigned cap,unsigned*pos,const char*keys,int telex){
+ while(*keys)assert(ade_text_edit(s,cap,pos,(unsigned char)*keys++,telex,1));
+}
+static void editor_test(void){
+ char name[WS_NAME]={0},body[WS_TEXT]={0};unsigned pos=0;
+ type(name,sizeof name,&pos,"kees hoachj",1);assert(!strcmp(name,"kế hoạch"));
+ pos=0;type(body,sizeof body,&pos,"tieengs vieetj",1);assert(!strcmp(body,"tiếng việt"));
+ assert(ade_text_edit(body,sizeof body,&pos,3,1,1));
+ assert(ade_text_edit(body,sizeof body,&pos,8,1,1));assert(!strcmp(body,"tiếng vit"));
+ assert(ade_text_edit(body,sizeof body,&pos,4,1,1));
+ type(body,sizeof body,&pos,"\nnext",0);assert(!strcmp(body,"tiếng vit\nnext"));
+ char middle[20]="ke tail";pos=2;type(middle,sizeof middle,&pos,"es",1);assert(!strcmp(middle,"kế tail"));
+ char tiny[3]="ke";pos=2;assert(!ade_text_edit(tiny,sizeof tiny,&pos,'e',1,0)&&!strcmp(tiny,"ke")&&pos==2);
+ puts("PASS Vietnamese Telex name/body editing, cursor, suffix and capacity bounds");
+}
 int main(void){
+ editor_test();
  BlockDevice d={read_sector,0,WS_SECTORS,0,write_sector,flush_sector};init();
  assert(ws_mount(&w,d)&&ws_free(&w)==0);
  assert(ws_save(&w,0,"Plan.txt","first",5)&&w.generation==2);
@@ -35,6 +52,13 @@ int main(void){
  assert(ws_copy(&w,1,"Vietnamese-copy.txt"));
  assert(ws_mount(&w,d)&&!strcmp(w.files[2].text,vn));
  assert(ws_move(&w,2,2)&&ws_move(&w,2,0));
+ assert(ws_move(&w,1,2)&&ws_move(&w,1,0));
+ assert(ws_save(&w,1,"Kế hoạch.txt",vn,sizeof vn-1));
+ assert(ws_mount(&w,d)&&!strcmp(w.files[1].name,"Kế hoạch.txt")&&!strcmp(w.files[1].text,vn));
+ assert(!ws_copy(&w,1,"kế hoạch.txt"));
+ assert(!ws_rename(&w,1,"bad\xe2\x80\xae.txt"));
+ assert(!ws_rename(&w,1,"bad/ten.txt"));
+ assert(!ws_save(&w,1,"Kế hoạch.txt","\xe2\x80\xae",3));
  assert(ws_move(&w,1,2)&&ws_move(&w,1,0));
  memcpy(saved,disk,sizeof disk);
  /* Fault injection at each write and flush boundary: old or new complete version. */

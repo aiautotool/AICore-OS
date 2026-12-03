@@ -131,3 +131,9 @@ trash, T to switch the trash view, Enter to restore and D in trash to purge
 (with confirmation). Escape twice discards drafts. FAT remains read-only.
 `python3 tests/writable_workspace_vm_test.py` exercises a real guest and
 checks the persisted bank bytes after reboot. No physical writes enabled.
+
+The experimental writable workspace supports UTF-8 names and contents.
+Toggle basic Vietnamese Telex with Ctrl+Space or the EN/VI button while
+editing, use Tab to switch name/body, and Ctrl+S to persist. Limits remain
+63 UTF-8 filename bytes and 1975 document bytes; exact non-ASCII comparison,
+no complete IME or Unicode normalization, no physical disk writes.

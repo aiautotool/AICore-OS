@@ -307,3 +307,16 @@ or REST. A QEMU regression creates a file, boots again, edits and checks the
 committed raw bank bytes after rename/copy/trash/restore. User-visible limits
 are eight records and 1975 ASCII text bytes; UTF-8 editing, arbitrary files,
 folders, physical drivers, permissions and secure erase are not yet supported.
+
+## Product checkpoint: native Vietnamese writable documents
+
+Reuse the existing bounded Telex composer on the word before the editor
+cursor. Insertions preserve the suffix, cursor motion/backspace operate on
+complete UTF-8 scalars, and edits fail without mutation when capacity is
+exceeded. Ctrl+Space or EN/VI toggles input mode. Workspace names and bodies
+are validated UTF-8 with disallowed control/directional scalars; ASCII name
+comparison remains case-insensitive, non-ASCII exact. The on-disk ACWORK1
+layout is unchanged. Host tests cover Telex, mid-word edits, boundary
+capacity and UTF-8 persistence; QEMU types a Vietnamese name and body and
+checks the actual committed bytes across reboot. Still a bounded experimental
+volume, not general FAT writes, complete IME or physical storage support.

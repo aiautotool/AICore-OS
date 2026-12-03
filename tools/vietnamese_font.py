@@ -10,15 +10,19 @@ ROWS = ("aáàảãạ", "ăắằẳẵặ", "âấầẩẫậ", "eéèẻẽ�
 CHARS = sorted({c for row in ROWS for c in row + row.upper() if ord(c) > 127})
 
 def generate(font_path, target):
-    font = ImageFont.truetype(str(font_path), 15)
+    fonts = [ImageFont.truetype(str(font_path), size) for size in (15, 14, 13)]
     rows = []
     for c in CHARS:
         # Keep the existing 16x21 raster geometry and reserve room for stacked marks.
-        left, top, right, bottom = font.getbbox(c, anchor="ls")
-        if left < -1 or right-left > 16 or top < -16 or bottom > 5:
+        for font in fonts:
+            left, top, right, bottom = font.getbbox(c, anchor="ls")
+            baseline = max(16, -top)
+            if right - min(0, left) <= 16 and baseline + bottom <= 21:
+                break
+        else:
             raise ValueError(f"glyph U+{ord(c):04X} exceeds atlas cell: {(left, top, right, bottom)}")
         image = Image.new("L", (16, 21))
-        ImageDraw.Draw(image).text((max(0, -left), 16), c, font=font, fill=255, anchor="ls")
+        ImageDraw.Draw(image).text((max(0, -left), baseline), c, font=font, fill=255, anchor="ls")
         pixels = [(p * 15 + 127) // 255 for p in image.getdata()]
         if not any(pixels):
             raise ValueError(f"empty glyph U+{ord(c):04X}")

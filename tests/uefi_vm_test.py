@@ -152,6 +152,19 @@ with tempfile.TemporaryDirectory() as td:
     display=(ROOT/'build/uefi-gui-display-settings.ppm').resolve();hmp('screendump '+str(display))
     assert privacy.read_bytes()!=display.read_bytes(),'privacy tab did not change framebuffer'
     print('PASS AI Privacy settings tab navigation')
+    hmp('sendkey 5');time.sleep(1);hmp('sendkey f');time.sleep(1)
+    hmp('sendkey ctrl-g');time.sleep(1)
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1);hmp('sendkey ret');time.sleep(1)
+    rejected=(ROOT/'build/uefi-gui-assistant-denied.ppm').resolve();hmp('screendump '+str(rejected))
+    rw,rh,rp=ppm(rejected);assert (rw,rh)==(dw,dh) and rp[54*rw*3:]!=dp[54*dw*3:],'revoked Files scope still opened Files'
+    hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(1);hmp('sendkey f');time.sleep(1)
+    hmp('sendkey ctrl-g');time.sleep(1)
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1);hmp('sendkey ret');time.sleep(2)
+    allowed=(ROOT/'build/uefi-gui-assistant-allowed.ppm').resolve();hmp('screendump '+str(allowed))
+    rw,rh,rp=ppm(allowed);assert (rw,rh)==(dw,dh) and rp[54*rw*3:]==dp[54*dw*3:],'restored Files scope did not open Files'
+    print('PASS assistant scope revoke and restore interaction')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

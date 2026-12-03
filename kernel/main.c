@@ -232,7 +232,7 @@ nic_init(&memory);
 #ifndef __aarch64__
 if(uefi_boot){print(boot_ok?"UEFI kernel handoff and selftests: PASS\n":"UEFI kernel selftests: FAIL\n");if(!nic_ready())print("LAN disabled or no supported NIC; COM1 diagnostic only.\n");}
 #endif
-if(nic_ready()){print("Native TCP HTTP transport ready on guest port 8080\n");print(rest_network_enabled()?"Development HTTP enabled (unauthenticated)\n":"Development HTTP disabled by local policy\n");print("IP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
+if(nic_ready()){print(rest_network_enabled()?"Native TCP HTTP ready on guest port 8080\n":"Native TCP HTTP transport ready on guest port 8080\n");print(rest_network_enabled()?"Development HTTP enabled (unauthenticated)\n":"Development HTTP disabled by local policy\n");print("IP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
 #ifndef __aarch64__
 if(uefi_boot){extern void gop_dashboard(int,int,int);extern void gop_mouse(int,int,unsigned);gop_dashboard(boot_ok,live_cap!=0,nic_ready());if(ps2_mouse_init())gop_mouse(0,0,0);}
 if(!uefi_boot)

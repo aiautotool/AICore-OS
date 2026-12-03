@@ -25,6 +25,7 @@ static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
 static AdeBroker user_broker;
 static AdeBrokerStatus last_agent_status;
+static int agent_session_initialized;
 static AiProvider user_provider;
 static AdeSearch app_search;
 static unsigned quick_selected;
@@ -812,7 +813,7 @@ static void terminal_start(const UefiBoot*h){
  term_x=term_left;term_y=term_top;
 }
 static void open_terminal(void){desktop=0;terminal_mode=1;terminal_started=0;gop_put(0);gop_put('a');gop_put('i');gop_put('>');gop_put(' ');if(mouse_x<0){mouse_x=(int)uefi_boot->width/2;mouse_y=(int)uefi_boot->height/2;}cursor_draw(uefi_boot);}
-void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;ai_provider_init(&user_provider);ade_broker_init(&user_broker);last_agent_status=ADE_BROKER_NONE;ade_windows_init(&desktop_windows);desktop_window_open(3);desktop_window_open(1);desktop_window_open(2);desktop_draw();}
+void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;if(!agent_session_initialized){ai_provider_init(&user_provider);ade_broker_init(&user_broker);agent_session_initialized=1;}shell_close();last_agent_status=ADE_BROKER_NONE;ade_windows_init(&desktop_windows);desktop_window_open(3);desktop_window_open(1);desktop_window_open(2);desktop_draw();}
 /* Update only chat content for keystrokes and streamed output. Preserve the
    software cursor when it overlaps a dirty rectangle. */
 static void chat_update(int input){

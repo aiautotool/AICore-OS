@@ -111,6 +111,16 @@ with tempfile.TemporaryDirectory() as td:
     assert all(p.is_file() for p in (home,chatshot,terminal,returned))
     assert home.read_bytes()!=chatshot.read_bytes() and terminal.read_bytes()!=returned.read_bytes()
     print('PASS GUI changed after keyboard navigation and terminal exit; screenshots require visual inspection')
+    hmp('sendkey esc');time.sleep(2)
+    hmp('sendkey ctrl-k');time.sleep(2)
+    search=(ROOT/'build/uefi-gui-search.ppm').resolve();hmp('screendump '+str(search))
+    for key in ('f','i','l','e','s'):hmp('sendkey '+key)
+    filtered=(ROOT/'build/uefi-gui-search-files.ppm').resolve();hmp('screendump '+str(filtered))
+    assert search.read_bytes()!=filtered.read_bytes(),'search did not filter'
+    hmp('sendkey ret');time.sleep(2)
+    files=(ROOT/'build/uefi-gui-search-open-files.ppm').resolve();hmp('screendump '+str(files))
+    assert filtered.read_bytes()!=files.read_bytes(),'search result did not open'
+    print('PASS Ctrl+K search, typing and result navigation framebuffer changes')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

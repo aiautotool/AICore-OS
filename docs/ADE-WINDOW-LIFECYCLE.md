@@ -39,3 +39,15 @@ sizes. Full UEFI interaction and screenshot acceptance remain separate.
 
 Next: confirm hosted CI and add framebuffer interaction assertions for
 resize and task shelf, then shared theme/layout and compositor work.
+
+## Desktop shell milestone
+
+Shared RGB theme tokens, responsive top-bar and launcher geometry, 12 registered
+routes (nine application pages plus three information windows), ASCII
+case-insensitive app/keyword search with Ctrl+K, arrow/Tab selection and Enter,
+and a Quick Settings panel backed by live Ethernet/model status and existing
+settings routes. The Home RTC/power poll is restricted to the reserved top-right
+region. Wallpaper dimming applies to Home as well. Search is local app lookup,
+not full filesystem indexing or AI inference. AI Studio remains an unimplemented
+label; no fake agent/model responses. Host shell tests and QEMU framebuffer
+search navigation are wired into hosted CI. Full visual acceptance is separate.

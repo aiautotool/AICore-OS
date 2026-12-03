@@ -41,8 +41,13 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/desktop_shell.o build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
+build/desktop_shell.o: desktop/shell/shell.c desktop/shell/shell.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+desktop-shell-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/shell tests/desktop_shell_test.c desktop/shell/shell.c -o build/desktop-shell-test
+	./build/desktop-shell-test
 build/desktop_window.o: desktop/window_manager/window.c desktop/window_manager/window.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 desktop-windows-test: | build
@@ -236,7 +241,7 @@ usb-image-with-model: uefi
 	$(if $(MODEL),:,python3 tools/default_model.py)
 	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
 
-build/gop.o: drivers/console/gop.c desktop/window_manager/window.h graphics/renderer/surface.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
+build/gop.o: drivers/console/gop.c desktop/shell/shell.h desktop/theme/theme.h desktop/window_manager/window.h graphics/renderer/surface.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Inet/wifi -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h

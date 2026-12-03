@@ -7,8 +7,8 @@ int main(void){
   for(int i=1;i<=3;i++){
    int x=ade_control_left(width,(AdeControl)i);
    if(width<160&&i>1){assert(x==-1);continue;}
-   assert(ade_control_hit(width,x,0)==i);
-   assert(ade_control_hit(width,x+33,33)==i);
+   assert(ade_control_hit(width,x,0)==(AdeControl)i);
+   assert(ade_control_hit(width,x+33,33)==(AdeControl)i);
    assert(ade_control_hit(width,x,34)==ADE_CONTROL_NONE);
   }
   assert(ade_control_hit(width,-1,1)==ADE_CONTROL_NONE);

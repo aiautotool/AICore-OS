@@ -5,6 +5,15 @@ static void type(AdeAgent*a,const char*s){while(*s)assert(ade_agent_edit(a,*s++)
 int main(void){
  AdeAgent a={0};assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);
  assert(ade_agent_parse("  OPEN  Files  ")==ADE_AGENT_FILES);
+ assert(ade_agent_parse("Mở tệp")==ADE_AGENT_FILES);
+ assert(ade_agent_parse("MỞ CÀI ĐẶT")==ADE_AGENT_SETTINGS);
+ assert(ade_agent_parse("Kiểm tra mạng")==ADE_AGENT_NETWORK);
+ assert(ade_agent_parse("Kiểm tra RAM")==ADE_AGENT_MEMORY);
+ assert(ade_agent_parse("Hỏi AI")==ADE_AGENT_CHAT);
+ assert(ade_agent_parse("Mở tệp; rm -rf /")==ADE_AGENT_UNSUPPORTED);
+ assert(ade_agent_parse("mo tep\xc0\xaf")==ADE_AGENT_NONE);
+ assert(ade_agent_parse("mo tep\xe1")==ADE_AGENT_NONE);
+ assert(ade_agent_parse("mo tep\xed\xa0\x80")==ADE_AGENT_NONE);
  assert(ade_agent_parse("mo cai dat")==ADE_AGENT_SETTINGS);
  assert(ade_agent_parse("kiem tra ram")==ADE_AGENT_MEMORY);
  assert(ade_agent_parse("open files and delete files")==ADE_AGENT_UNSUPPORTED);

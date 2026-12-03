@@ -19,6 +19,7 @@ static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
 static int launcher_open, search_open, quick_open;
 static AdeSearch app_search;
+static unsigned quick_selected;
 static AdeWindows desktop_windows={.dragging=-1};
 static int damage_active,damage_x0,damage_y0,damage_x1,damage_y1;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
@@ -392,8 +393,9 @@ static void desktop_task_shelf(const UefiBoot *h){
   title(h,bx+8,y+6,names[i]);
  }
 }
-static void shell_close(void){launcher_open=search_open=quick_open=0;ade_search_reset(&app_search);}
+static void shell_close(void){launcher_open=search_open=quick_open=0;quick_selected=0;ade_search_reset(&app_search);}
 static void shell_toggle(int mode){
+ if(!ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w)return;
  int already=mode==1?launcher_open&&!search_open:mode==2?search_open:quick_open;
  shell_close();if(already)return;
  if(mode==3)quick_open=1;else {launcher_open=1;search_open=mode==2;}
@@ -405,6 +407,11 @@ static void shell_launch(unsigned index){
  else if(a->page==5){open_terminal();return;}
  else screen=(int)a->page;
  desktop_draw();
+}
+static void quick_activate(unsigned i){
+ static const unsigned apps[]={0,9,1,4,5,6};
+ if(i>=6)return;
+ if(!i){dim_background=!dim_background;desktop_draw();}else shell_launch(apps[i]);
 }
 static void shell_overlay_draw(const UefiBoot*h){
  AdeShellLayout l=ade_shell_layout(h->width,h->height);AdeShellRect r=l.overlay;
@@ -429,15 +436,20 @@ static void shell_overlay_draw(const UefiBoot*h){
   title(h,r.x+18,r.y+49,network_ready?(net_dhcp_ready()?"Ethernet connected (DHCP)":"Ethernet without DHCP"):"Ethernet unavailable");
   title(h,r.x+18,r.y+76,rest_chat_ready()?"AI model ready":"AI model unavailable");
   const char*labels[]={dim_background?"Wallpaper: Dim":"Wallpaper: Standard","System Monitor","Model Manager","Network","Settings","AI API"};
-  for(unsigned i=0;i<6;i++){AdeShellRect q=ade_shell_card(l,i+3);panel(h,q.x,q.y,q.w,q.h,ADE_BORDER,ADE_ELEVATED);title(h,q.x+12,q.y+20,labels[i]);}
-  title(h,r.x+18,r.y+373,"Esc: close  |  Live kernel state");
+  for(unsigned i=0;i<6;i++){AdeShellRect q=ade_shell_card(l,i+3);panel(h,q.x,q.y,q.w,q.h,i==quick_selected?ADE_PRIMARY:ADE_BORDER,ADE_ELEVATED);title(h,q.x+12,q.y+20,labels[i]);}
+  title(h,r.x+18,r.y+373,"Up / Down: select   Enter: apply   Esc: close");
  }
 }
 static int shell_key(char c){
- if(c==11){screen=0;shell_toggle(2);desktop_draw();return 1;}
+ if(c==11){if(ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w){screen=0;shell_toggle(2);desktop_draw();}return 1;}
+ if(screen==0&&!search_open&&(c=='q'||c=='Q')){shell_toggle(3);desktop_draw();return 1;}
  if(!launcher_open&&!quick_open)return 0;
  if(c==27||(!search_open&&(c=='a'||c=='A'))){shell_close();desktop_draw();return 1;}
- if(quick_open)return 1;
+ if(quick_open){
+  if(c==1||c==2||c==9){quick_selected=(quick_selected+(c==1?5:1))%6;desktop_draw();}
+  else if(c==10||c==13)quick_activate(quick_selected);
+  return 1;
+ }
  if(c==1||c==2||c==9){ade_search_move(&app_search,c==1?-1:1);desktop_draw();return 1;}
  if(c==10||c==13){unsigned out[ADE_APP_COUNT],n=ade_search_results(&app_search,out);if(app_search.selected<n)shell_launch(out[app_search.selected]);return 1;}
  if(search_open&&ade_search_edit(&app_search,(unsigned char)c))desktop_draw();
@@ -456,10 +468,7 @@ static int shell_pointer(const UefiBoot*h,int px,int py){
   unsigned out[ADE_APP_COUNT],n=ade_search_results(&app_search,out);
   for(unsigned i=0;i<n;i++)if(ade_shell_contains(ade_shell_card(l,i),px,py)){shell_launch(out[i]);return 1;}
  }else{
-  static const unsigned apps[]={0,9,1,4,5,6};
-  for(unsigned i=0;i<6;i++)if(ade_shell_contains(ade_shell_card(l,i+3),px,py)){
-   if(!i){dim_background=!dim_background;desktop_draw();}else shell_launch(apps[i]);return 1;
-  }
+  for(unsigned i=0;i<6;i++)if(ade_shell_contains(ade_shell_card(l,i+3),px,py)){quick_selected=i;quick_activate(i);return 1;}
  }
  return 1;
 }
@@ -467,7 +476,7 @@ static void desktop_home(const UefiBoot*h){
  unsigned w=h->width,ht=h->height;
  rect(h,0,0,w,54,ADE_SURFACE);logo(h,16,9);title(h,59,15,"AICore-OS");
  AdeShellLayout l=ade_shell_layout(w,ht);
- if(w>=1200){title(h,185,15,"Workspace");title(h,290,15,"AI Studio");}
+ if(w>=1200){title(h,185,15,"Workspace");title(h,290,15,"AI: N/A");}
  if(l.apps.w){rounded(h,l.apps.x,l.apps.y,l.apps.w,l.apps.h,ADE_RADIUS_CONTROL,launcher_open?ADE_ELEVATED:ADE_PANEL);title(h,l.apps.x+12,15,"Apps");}
  if(l.system.w){rounded(h,l.system.x,l.system.y,l.system.w,l.system.h,ADE_RADIUS_CONTROL,quick_open?ADE_ELEVATED:ADE_PANEL);title(h,l.system.x+10,15,"System");}
  if(l.search.w){rounded(h,l.search.x,l.search.y,l.search.w,l.search.h,ADE_RADIUS_CONTROL,ADE_ELEVATED);title(h,l.search.x+10,15,l.search.w>210?"Search apps   Ctrl+K":"Ctrl+K");}

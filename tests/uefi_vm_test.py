@@ -120,7 +120,22 @@ with tempfile.TemporaryDirectory() as td:
     hmp('sendkey ret');time.sleep(2)
     files=(ROOT/'build/uefi-gui-search-open-files.ppm').resolve();hmp('screendump '+str(files))
     assert filtered.read_bytes()!=files.read_bytes(),'search result did not open'
-    print('PASS Ctrl+K search, typing and result navigation framebuffer changes')
+    # Compare the result with the existing direct Files shortcut below the
+    # volatile top status bar. The same read-only page must actually open.
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey f');time.sleep(2)
+    direct=(ROOT/'build/uefi-gui-direct-files.ppm').resolve();hmp('screendump '+str(direct))
+    fw,fh,fp=ppm(files);dw,dh,dp=ppm(direct)
+    assert (fw,fh)==(dw,dh) and fp[54*fw*3:]==dp[54*dw*3:], 'search did not navigate to the Files page'
+    print('PASS Ctrl+K search, filtering and direct Files route parity')
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey q');time.sleep(1)
+    quick=(ROOT/'build/uefi-gui-quick-settings.ppm').resolve();hmp('screendump '+str(quick))
+    hmp('sendkey ret');time.sleep(1)
+    dimmed=(ROOT/'build/uefi-gui-quick-dimmed.ppm').resolve();hmp('screendump '+str(dimmed))
+    qw,qh,qp=ppm(quick);mw,mh,mp=ppm(dimmed)
+    # A bottom-left wallpaper pixel is outside the overlay, rail and dock.
+    assert (qw,qh)==(mw,mh) and pixel(quick,5,qh-8)!=pixel(dimmed,5,qh-8),'quick settings did not change wallpaper'
+    hmp('sendkey ret');hmp('sendkey esc')
+    print('PASS Quick Settings keyboard activation changes real wallpaper')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

@@ -51,3 +51,7 @@ region. Wallpaper dimming applies to Home as well. Search is local app lookup,
 not full filesystem indexing or AI inference. AI Studio remains an unimplemented
 label; no fake agent/model responses. Host shell tests and QEMU framebuffer
 search navigation are wired into hosted CI. Full visual acceptance is separate.
+
+Quick Settings also opens with Q on Home, supports arrow/Tab selection and
+Enter, and has a QEMU wallpaper-toggle assertion. Search routing is compared
+against the existing direct Files shortcut below the volatile status bar.

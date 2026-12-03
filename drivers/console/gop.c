@@ -4,6 +4,7 @@
 #include "../../desktop/window_manager/window.h"
 #include "../../desktop/shell/shell.h"
 #include "../../desktop/agent/agent.h"
+#include "../../ai/provider/provider.h"
 #include "../../desktop/theme/theme.h"
 #include "inter_font.h"
 #include "wallpaper.h"
@@ -21,6 +22,7 @@ static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
 static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
+static AiProvider user_provider;
 static AdeSearch app_search;
 static unsigned quick_selected;
 static AdeWindows desktop_windows={.dragging=-1};
@@ -34,7 +36,8 @@ static size_t layer_bytes;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
 int gop_chat_cancelled(void){return chat_cancel;}
-static int chat_cancelled_by_user(void){return chat_cancel;}static unsigned chat_len,chat_input_tokens,chat_output_tokens,chat_has_usage;
+static int chat_cancelled_by_user(void){return chat_cancel;}
+static const AiLocalBackend local_backend={rest_chat_ready,rest_chat_interactive,chat_cancelled_by_user};static unsigned chat_len,chat_input_tokens,chat_output_tokens,chat_has_usage;
 extern int rest_chat_ready(void),rest_model_reload(void),rest_model_unload(void);
 extern const char *rest_model_format(void),*rest_model_arch(void),*rest_model_name(void);
 extern uint64_t storage_bytes(void),rest_model_source_bytes(void);
@@ -224,7 +227,7 @@ static void network_dns_test(void){unsigned char out[4];dns_state=1;if(network_r
 static void chat_clear(void){chat_len=0;chat_prompt[0]=chat_last[0]=chat_answer[0]=0;chat_has_usage=0;}
 static void chat_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  unsigned sidebar=160, gap=10, stats=190, mainx=left+sidebar+gap, mainw=area-sidebar-stats-2*gap, statx=mainx+mainw+gap;char buf[80],*p;
- icon(h,1,left+8,82,0xa974ff);text_scaled(h,left+52,72,"AI Chat",2);title(h,left+52,112,"Native model chat");
+ icon(h,1,left+8,82,0xa974ff);text_scaled(h,left+52,72,"AI Chat",2);title(h,left+52,112,"Local AI - no cloud fallback");
  panel(h,left,145,sidebar,ht-190,0x304d87,0x0a1730);title(h,left+12,160,"Conversation");rect(h,left+1,188,sidebar-2,1,0x29476f);
  panel(h,left+9,203,sidebar-18,42,0x6c5dd4,0x243568);title(h,left+20,214,"Current session");
  title(h,left+12,270,"Single prompt");title(h,left+12,295,"No saved history");
@@ -307,14 +310,24 @@ static void model_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
 }
 static void model_command(int load){int ok=load?rest_model_reload():rest_model_unload();model_action=ok?(load?1:2):(load?3:4);}
 static void settings_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
- unsigned mainw=(area*55)/100,gap=12,rx=left+mainw+gap,rw=area-mainw-gap;const char*tabs[]={"Display","Input","Storage","System"};char buf[80],*p;PmmStats m=rest_memory_stats();
+ unsigned mainw=(area*55)/100,gap=12,rx=left+mainw+gap,rw=area-mainw-gap;const char*tabs[]={"Display","Input","Storage","System","AI Privacy"};char buf[80],*p;PmmStats m=rest_memory_stats();
  logo(h,left+8,80);text_scaled(h,left+58,74,"System Settings",2);title(h,left+60,115,"View system status and appearance");
- panel(h,left,145,area,52,0x304d87,0x0b1933);for(unsigned i=0;i<4;i++){unsigned xx=left+5+i*(area-10)/4,ww=(area-10)/4;if(settings_tab==i)panel(h,xx,150,ww-4,42,0x8060ec,0x243d78);title(h,xx+12,161,tabs[i]);}
+ panel(h,left,145,area,52,0x304d87,0x0b1933);for(unsigned i=0;i<5;i++){unsigned xx=left+5+i*(area-10)/5,ww=(area-10)/5;if(settings_tab==i)panel(h,xx,150,ww-4,42,0x8060ec,0x243d78);title(h,xx+12,161,tabs[i]);}
  panel(h,left,212,mainw,ht-257,0x345e9c,0x0a1832);title(h,left+16,230,tabs[settings_tab]);rect(h,left+1,258,mainw-2,1,0x29476f);
  if(settings_tab==0){title(h,left+18,276,"Appearance");panel(h,left+18,309,mainw-36,80,0x6c5dd4,0x172b54);title(h,left+31,326,dim_background?"Wallpaper: Dim":"Wallpaper: Standard");title(h,left+31,351,"Click below or press B to change");panel(h,left+18,405,190,38,0x7464d2,0x253c78);title(h,left+30,412,"Toggle wallpaper (B)");p=ui_add(buf,"Resolution: ");p=ui_num(p,h->width);p=ui_add(p," x ");ui_num(p,h->height);title(h,left+18,470,buf);title(h,left+18,502,"GOP mode set by firmware");title(h,left+18,532,"Brightness / refresh: unavailable");}
  else if(settings_tab==1){HardwareInfo hw=hardware_info();title(h,left+18,280,"PS/2 keyboard and mouse");title(h,left+18,310,hw.usb_xhci_controllers?"xHCI controller detected":"No xHCI controller detected");title(h,left+18,340,"USB HID driver: unavailable");}
  else if(settings_tab==2){title(h,left+18,280,storage_bytes()?"Storage device detected":"Storage capacity unavailable");title(h,left+18,310,"Writable model store: unavailable");}
- else {title(h,left+18,280,system_ok?"Boot selftests passed":"Boot selftests failed");title(h,left+18,310,"System update: unavailable");}
+ else if(settings_tab==3){title(h,left+18,280,system_ok?"Boot selftests passed":"Boot selftests failed");title(h,left+18,310,"System update: unavailable");}
+ else {
+  title(h,left+18,276,"AI provider: Local (default)");
+  title(h,left+18,306,rest_chat_ready()?"Local model ready":"Local model not loaded");
+  title(h,left+18,336,"No external inference requests");
+  title(h,left+18,366,"Hybrid / External: locked");
+  title_clipped(h,left+18,396,mainw-36,"TLS and secure key storage required");
+  title(h,left+18,426,"No automatic cloud fallback");
+  title(h,left+18,456,"No API key configured");
+  title_clipped(h,left+18,486,mainw-36,"Inbound HTTP is a separate development service");
+ }
  panel(h,rx,212,rw,198,0x345e9c,0x0a1832);title(h,rx+15,229,"System information");title(h,rx+15,267,"AICore OS v1.1");title(h,rx+15,296,"x86_64 / UEFI");p=ui_add(buf,"Framebuffer: ");p=ui_num(p,h->width);p=ui_add(p," x ");ui_num(p,h->height);title(h,rx+15,325,buf);title(h,rx+15,354,system_ok?"Selftests: pass":"Selftests: fail");
  panel(h,rx,425,rw,ht>470?ht-470:1,0x584e9e,0x0d1936);title(h,rx+15,442,"System resources");p=ui_add(buf,"Managed RAM: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,rx+15,479,buf);p=ui_add(buf,"Free RAM: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,rx+15,508,buf);title(h,rx+15,540,"CPU usage: unavailable");title(h,rx+15,570,"Storage usage: unavailable");
 }
@@ -529,7 +542,7 @@ static void agent_submit(void){
 static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
  panel(h,r.x,r.y,r.w,r.h,ADE_PRIMARY,ADE_PANEL);
  title(h,r.x+18,r.y+12,"AICore Assistant");
- title(h,r.x+18,r.y+36,"Tell me what you want to do");
+ title(h,r.x+18,r.y+36,"Local assistant - no cloud fallback");
  rounded(h,r.x+16,r.y+62,r.w-32,38,ADE_RADIUS_CONTROL,ADE_ELEVATED);
  title_clipped(h,r.x+26,r.y+70,r.w-52,user_agent.length?user_agent.input:"Try: open files");
  for(unsigned i=0;i<6;i++){AdeShellRect q=agent_button(r,i);panel(h,q.x,q.y,q.w,q.h,ADE_BORDER,ADE_ELEVATED);title_clipped(h,q.x+10,q.y+8,q.w-20,agent_examples[i]);}
@@ -793,7 +806,7 @@ static void terminal_start(const UefiBoot*h){
  term_x=term_left;term_y=term_top;
 }
 static void open_terminal(void){desktop=0;terminal_mode=1;terminal_started=0;gop_put(0);gop_put('a');gop_put('i');gop_put('>');gop_put(' ');if(mouse_x<0){mouse_x=(int)uefi_boot->width/2;mouse_y=(int)uefi_boot->height/2;}cursor_draw(uefi_boot);}
-void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;ade_windows_init(&desktop_windows);desktop_window_open(3);desktop_window_open(1);desktop_window_open(2);desktop_draw();}
+void gop_dashboard(int ok,int model,int network){(void)model;system_ok=ok;network_ready=network;screen=0;desktop=1;terminal_mode=0;started=1;ai_provider_init(&user_provider);ade_windows_init(&desktop_windows);desktop_window_open(3);desktop_window_open(1);desktop_window_open(2);desktop_draw();}
 /* Update only chat content for keystrokes and streamed output. Preserve the
    software cursor when it overlaps a dirty rectangle. */
 static void chat_update(int input){
@@ -832,23 +845,25 @@ int gop_key(char c){
  if(chat_busy){
   if(c==27){chat_cancel=1;return 1;}
   if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,7,6};unsigned i=0;while(i<7&&pages[i]!=(unsigned)screen)i++;if(i==7)i=0;screen=pages[(i+(c==1?6:1))%7];desktop_draw();}
-  else if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else return 1;desktop_draw();}
+  else if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%5;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else return 1;desktop_draw();}
   return 1;
  }
  if((c==7||c==11||screen==0)&&shell_key(c))return 1;
  if(screen==0&&(c=='a'||c=='A')){shell_toggle(1);desktop_draw();return 1;}
  if(screen==0&&(c=='m'||c=='M'||c=='s'||c=='S'||c=='w'||c=='W')){desktop_window_open((c=='s'||c=='S')?1:(c=='m'||c=='M')?2:3);desktop_draw();return 1;}
  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,7,6};unsigned i=0;while(i<7&&pages[i]!=(unsigned)screen)i++;if(i==7)i=0;screen=pages[(i+(c==1?6:1))%7];desktop_draw();return 1;}
- if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%4;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
+ if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%5;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
  if(c==27){screen=0;desktop_draw();return 1;}
  if(screen==1){
   if(c==8){if(chat_len){chat_prompt[--chat_len]=0;chat_update(1);}return 1;}
   if(c=='\n'||c=='\r'){
    if(chat_len){chat_has_usage=0;unsigned i=0;while(i<chat_len){chat_last[i]=chat_prompt[i];i++;}chat_last[i]=0;chat_len=0;chat_prompt[0]=0;
     if(!rest_chat_ready()){const char*m="No compatible chat model loaded.";i=0;while((chat_answer[i]=m[i]))i++;}
-    else {unsigned in,out;int stop;chat_busy=1;chat_cancel=0;const char*m="Generating...";i=0;while((chat_answer[i]=m[i]))i++;desktop_draw();
-     if(rest_chat_interactive(chat_last,64,chat_emit,&in,&out,&stop)){chat_input_tokens=in;chat_output_tokens=out;chat_has_usage=1;}
-     else if(!chat_cancelled_by_user()||!chat_answer[0]){m=chat_cancelled_by_user()?"Stopped.":"Unable to generate a response.";i=0;while((chat_answer[i]=m[i]))i++;}
+    else {unsigned prompt_length=i;chat_busy=1;chat_cancel=0;const char*m="Generating...";i=0;while((chat_answer[i]=m[i]))i++;desktop_draw();
+     AiRequest request={chat_last,prompt_length,64,AI_ROUTE_LOCAL};AiResult result;
+     AiStatus status=ai_provider_run(&user_provider,&local_backend,&request,chat_emit,&result);
+     if(status==AI_OK){chat_input_tokens=result.input_tokens;chat_output_tokens=result.output_tokens;chat_has_usage=1;}
+     else if(!chat_cancelled_by_user()||!chat_answer[0]){m=ai_provider_status(status);i=0;while((chat_answer[i]=m[i]))i++;}
      chat_busy=0;}
    }desktop_draw();return 1;
   }
@@ -856,7 +871,7 @@ int gop_key(char c){
  }
  if(screen==7&&c>='1'&&c<='4'){api_tab=c-'1';desktop_draw();return 1;}
  if(screen==4&&(c=='b'||c=='B')&&settings_tab==0){dim_background=!dim_background;desktop_draw();return 1;}
- if(screen==4&&c>='1'&&c<='4'){settings_tab=c-'1';desktop_draw();return 1;}
+ if(screen==4&&c>='1'&&c<='5'){settings_tab=c-'1';desktop_draw();return 1;}
  if(screen==3&&(c=='d'||c=='D')){network_dns_test();desktop_draw();return 1;}
  if(screen==3&&c>='1'&&c<='4'){network_tab=c-'1';desktop_draw();return 1;}
  if(screen==2&&(c=='l'||c=='L'||c=='u'||c=='U')){model_command(c=='l'||c=='L');desktop_draw();return 1;}
@@ -952,7 +967,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
    if(mouse_y>=149&&mouse_y<187&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+mainw-5)){api_tab=((unsigned)mouse_x-left-5)/((mainw-10)/4);if(api_tab>3)api_tab=3;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
   }
   if(screen==4&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24;
-   if(mouse_y>=150&&mouse_y<192&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+area-5)){settings_tab=((unsigned)mouse_x-left-5)/((area-10)/4);if(settings_tab>3)settings_tab=3;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
+   if(mouse_y>=150&&mouse_y<192&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+area-5)){settings_tab=((unsigned)mouse_x-left-5)/((area-10)/5);if(settings_tab>4)settings_tab=4;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
    if(settings_tab==0&&mouse_y>=405&&mouse_y<443&&mouse_x>=(int)(left+18)&&mouse_x<(int)(left+208)){dim_background=!dim_background;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
   }
   if(screen==2&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24,mainw=area-272;

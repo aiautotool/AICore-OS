@@ -25,7 +25,7 @@ static int normalize(const char *s,char out[ADE_AGENT_INPUT_CAP]){
  }
  out[n]=0;return n!=0;
 }
-void ade_agent_reset(AdeAgent *a){if(a){a->input[0]=0;a->length=0;a->pending=ADE_AGENT_NONE;}}
+void ade_agent_reset(AdeAgent *a){if(a){for(unsigned i=0;i<ADE_AGENT_INPUT_CAP;i++)a->input[i]=0;a->length=0;a->pending=ADE_AGENT_NONE;}}
 int ade_agent_edit(AdeAgent *a,int key){
  if(!a)return 0;
  if(key==8){if(!a->length)return 0;a->input[--a->length]=0;}
@@ -46,7 +46,7 @@ AdeAgentAction ade_agent_preview(AdeAgent *a){if(!a)return ADE_AGENT_NONE;a->pen
 AdeAgentAction ade_agent_confirm(AdeAgent *a){
  if(!a)return ADE_AGENT_NONE;
  AdeAgentAction action=a->pending;a->pending=ADE_AGENT_NONE;
- return action>ADE_AGENT_NONE&&action<ADE_AGENT_UNSUPPORTED?action:ADE_AGENT_NONE;
+ return action>ADE_AGENT_NONE&&action<ADE_AGENT_UNSUPPORTED&&ade_agent_parse(a->input)==action?action:ADE_AGENT_NONE;
 }
 void ade_agent_record(AdeAgent *a,AdeAgentAction action){
  if(!a||action<=ADE_AGENT_NONE||action>=ADE_AGENT_UNSUPPORTED)return;

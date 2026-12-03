@@ -90,3 +90,16 @@ assistant uses a bounded local intent router and existing local chat;
 it is not a general autonomous planner. A 32 MiB kernel heap and incomplete
 storage/network foundations constrain delivery. Verify each acceptance gate
 before claiming it is supported. No baseline merge is authorized by this ADR.
+
+## Implementation checkpoint: local provider boundary
+
+The desktop local chat path now passes through ai/provider/provider.c. It
+validates request length and output cap, denies all remote routes and mode
+changes, prevents reentrant inference, and reports cancellation and backend
+errors without automatic fallback. There is no external transport or API-key
+entry in this release. The AI Privacy settings tab reports this state. The
+local backend retains existing streaming/cancellation behavior. This is a
+BSP-only desktop policy boundary, not a global network firewall; inbound REST
+and serial interfaces still need their own security audit. Agent confirmation
+also rechecks the typed intent and clears its input buffer on reset. Neither
+this change nor the ADR claims process isolation or encrypted storage.

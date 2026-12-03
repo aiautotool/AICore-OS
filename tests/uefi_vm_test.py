@@ -146,6 +146,12 @@ with tempfile.TemporaryDirectory() as td:
     opened=(ROOT/'build/uefi-gui-assistant-files.ppm').resolve();hmp('screendump '+str(opened))
     aw,ah,ap=ppm(opened);assert (aw,ah)==(dw,dh) and ap[54*aw*3:]==dp[54*dw*3:],'assistant did not open Files after confirmation'
     print('PASS assistant typed request, preview, confirmation and Files route parity')
+    hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(2)
+    privacy=(ROOT/'build/uefi-gui-ai-privacy.ppm').resolve();hmp('screendump '+str(privacy))
+    hmp('sendkey 1');time.sleep(1)
+    display=(ROOT/'build/uefi-gui-display-settings.ppm').resolve();hmp('screendump '+str(display))
+    assert privacy.read_bytes()!=display.read_bytes(),'privacy tab did not change framebuffer'
+    print('PASS AI Privacy settings tab navigation')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

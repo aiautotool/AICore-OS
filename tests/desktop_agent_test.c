@@ -18,6 +18,8 @@ int main(void){
  assert(ade_agent_edit(&a,8));assert(ade_agent_preview(&a)==ADE_AGENT_FILES);
  assert(ade_agent_confirm(&a)==ADE_AGENT_FILES&&ade_agent_confirm(&a)==ADE_AGENT_NONE);
  ade_agent_record(&a,ADE_AGENT_FILES);ade_agent_reset(&a);assert(a.history_count==1);
+ for(unsigned i=0;i<ADE_AGENT_INPUT_CAP;i++)assert(a.input[i]==0);
+ type(&a,"open files");assert(ade_agent_preview(&a)==ADE_AGENT_FILES);a.input[0]='x';assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);ade_agent_reset(&a);
  for(unsigned i=0;i<9;i++)ade_agent_record(&a,ADE_AGENT_MEMORY);
  assert(a.history_count==4&&a.history[0]==ADE_AGENT_MEMORY);
  type(&a,"shutdown");assert(ade_agent_preview(&a)==ADE_AGENT_UNSUPPORTED);

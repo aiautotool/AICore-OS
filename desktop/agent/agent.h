@@ -12,7 +12,11 @@ typedef struct {
  AdeAgentAction pending,history[ADE_AGENT_HISTORY_CAP];unsigned history_count;
 } AdeAgent;
 void ade_agent_reset(AdeAgent *a);
+/* ASCII key events; backspace removes one UTF-8 code point. */
 int ade_agent_edit(AdeAgent *a,int key);
+/* Atomically append validated UTF-8 text; length remains a byte count.
+ * Reject malformed, control or oversized input without changing the buffer. */
+int ade_agent_insert_utf8(AdeAgent *a,const char *text);
 AdeAgentAction ade_agent_parse(const char *input);
 AdeAgentAction ade_agent_preview(AdeAgent *a);
 /* Take only a previously previewed action; edits revoke pending authorization. */

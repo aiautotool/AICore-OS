@@ -83,6 +83,22 @@ static void relative_tests(FILE*fp,BlockDevice raw,BlockCache*cache,uint64_t bas
  assert(!fat_stat_relative(&v,6,"Kế hoạch tháng.txt",&e));
  assert(fat_stat_relative(&v,6,"KEHOAC~1.TXT",&e)&&!strcmp(e.name,e.short_name));
  memset(dir+128,0,96);
+ /* Multi-page UTF-8 document crosses the 2048-byte boundary at a scalar. */
+ unsigned char chain[512],saved_chain[512],long_data[2560];memset(long_data,'A',sizeof long_data);
+ memcpy(long_data+2047,"ếtail",7);
+ assert(rd(fp,flba,saved_chain));memcpy(chain,saved_chain,512);
+ for(unsigned c=8;c<=12;c++){unsigned next=c==12?0x0fffffff:c+1;for(unsigned j=0;j<4;j++)chain[4*c+j]=(unsigned char)(next>>(8*j));}
+ entry(dir+128,"LONG    TXT",32,8,2054);assert(wr(fp,flba,chain)&&wr(fp,rl+4,dir));
+ for(unsigned i=0;i<5;i++)assert(wr(fp,rl+6+i,long_data+512*i));
+ assert(fl(fp));d=block_cache(cache,raw);
+ assert(ade_files_mount(&browser,d)&&browser.count==3);
+ assert(ade_files_open(&browser,2)&&browser.preview_total==2054&&browser.preview_bytes==2050&&browser.preview_partial);
+ assert(!memcmp(browser.preview+2047,"ế",3));
+ assert(ade_files_next(&browser)&&browser.preview_start==2050&&browser.preview_bytes==4&&!strcmp(browser.preview,"tail")&&!browser.preview_partial);
+ assert(!ade_files_next(&browser));assert(ade_files_previous(&browser)&&browser.preview_start==0&&browser.preview_bytes==2050);
+ assert(ade_files_back(&browser)&&!browser.preview_open&&!browser.preview_path[0]);
+ memset(dir+128,0,32);assert(wr(fp,flba,saved_chain)&&wr(fp,rl+4,dir)&&fl(fp));
+ puts("PASS complete paged UTF-8 document access and scalar boundary");
  /* Duplicate names fail closed; a directory alias to the root is refused. */
  entry(dir+128,"README  TXT",32,7,5);entry(dir+160,"ROOT       ",16,2,0);
  assert(wr(fp,rl+4,dir)&&fl(fp));d=block_cache(cache,raw);assert(fat_mount(&v,d,base,n));

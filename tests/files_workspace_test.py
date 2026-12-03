@@ -27,14 +27,16 @@ def document_disk(path,tmp):
                 out+=x
             return out
         table=get(fat)
-        for c in (6,7,8):struct.pack_into('<I',table,c*4,0x0fffffff)
+        for c in (6,7):struct.pack_into('<I',table,c*4,0x0fffffff)
+        for c in range(8,13):struct.pack_into('<I',table,c*4,c+1 if c<12 else 0x0fffffff)
         put(fat,table)
         put(root,entry(b'DOCS       ',6,attr=16)+bytes(480))
         put(root+4,entry(b'NOTES      ',7,attr=16)+bytes(480))
-        content=b'AICore local document\nRead-only workspace\n'
+        content=b'A'*2047+'ếtail'.encode('utf-8')
         alias=b'KEHOAC~1TXT';records=lfn('Kế hoạch tháng.txt',alias)+entry(alias,8,len(content))
         put(root+5,records+bytes(512-len(records)))
-        put(root+6,content+bytes(512-len(content)))
+        padded=content+bytes(2560-len(content))
+        for i in range(5):put(root+6+i,padded[512*i:512*(i+1)])
 qemu=shutil.which('qemu-system-x86_64');assert qemu
 pairs=[('/usr/share/OVMF/OVMF_CODE_4M.fd','/usr/share/OVMF/OVMF_VARS_4M.fd'),('/usr/share/OVMF/OVMF_CODE.fd','/usr/share/OVMF/OVMF_VARS.fd')]
 code,vars=next((c,v) for c,v in pairs if Path(c).is_file() and Path(v).is_file())
@@ -69,6 +71,9 @@ with tempfile.TemporaryDirectory() as td:
                 root=shot('root');hmp('sendkey ret');time.sleep(1);nested=shot('nested')
                 hmp('sendkey ret');time.sleep(1);preview=shot('preview')
                 assert root!=nested and nested!=preview,'directory or preview did not open'
+                hmp('sendkey n');time.sleep(1);second=shot('page2');assert second!=preview,'next page did not open'
+                hmp('sendkey p');time.sleep(1);assert shot('page1-return')==preview,'previous page did not restore'
+                hmp('sendkey down');time.sleep(1);assert shot('scroll')!=preview,'document did not scroll'
                 hmp('sendkey backspace');time.sleep(1);back=shot('back')
                 # Compare central panel; status clock is outside this region.
                 assert back==nested,'preview did not restore nested directory'

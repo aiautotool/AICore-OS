@@ -27,7 +27,7 @@ static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
 static AdeAgent file_query;
 static int file_search,file_telex;
-static unsigned file_offset;
+static unsigned file_offset,file_preview_scroll,file_preview_lines;
 static AdeFiles live_files;
 static int file_live;
 static int qemu_power_supported(void);
@@ -151,22 +151,34 @@ static void panel(const UefiBoot*h,unsigned px,unsigned py,unsigned w,unsigned h
 }
 static char *ui_add(char *p,const char *s);
 static char *ui_num(char *p,uint64_t v);
-static void files_reset(void){file_search=file_telex=file_live=0;file_offset=0;ade_agent_reset(&file_query);ade_files_clear_preview(&live_files);live_files.scope=0;live_files.count=0;live_files.path[0]=0;}
+static void files_reset(void){file_search=file_telex=file_live=0;file_offset=file_preview_scroll=file_preview_lines=0;ade_agent_reset(&file_query);ade_files_clear_preview(&live_files);live_files.scope=0;live_files.count=0;live_files.path[0]=0;}
 static void wrapped(const UefiBoot*,unsigned,unsigned,unsigned,unsigned,const char*);
 static unsigned live_matches(unsigned out[ADE_FILES_CAP]){unsigned n=0;for(unsigned i=0;i<live_files.count;i++)if(ade_files_match(&live_files.entries[i],file_query.input))out[n++]=i;return n;}
 static void live_mount(void){BlockDevice d;file_live=1;file_offset=0;file_search=0;ade_agent_reset(&file_query);if(!qemu_power_supported()||!ata_open(&d)){live_files.scope=live_files.count=0;live_files.status=ADE_FILES_UNSUPPORTED;ade_files_clear_preview(&live_files);return;}ade_files_mount(&live_files,d);}
-static void live_open(void){unsigned out[ADE_FILES_CAP],n=live_matches(out);if(file_offset>=n)return;if(ade_files_open(&live_files,out[file_offset])){if(!live_files.preview_open){file_offset=0;ade_agent_reset(&file_query);}}}
+static void live_open(void){unsigned out[ADE_FILES_CAP],n=live_matches(out);if(file_offset>=n)return;if(ade_files_open(&live_files,out[file_offset])){file_preview_scroll=0;if(!live_files.preview_open){file_offset=0;ade_agent_reset(&file_query);}}}
 static void live_back(void){if(ade_files_back(&live_files)){file_offset=0;ade_agent_reset(&file_query);}else if(!live_files.depth&&!live_files.preview_open)files_reset();}
+static void live_preview_text(const UefiBoot*h,unsigned x,unsigned y,unsigned w,unsigned bottom,const char*s){
+ unsigned row=0;char line[128];
+ while(*s){
+  unsigned n=ade_text_fit(s,w,sizeof line-1);if(!n)break;
+  unsigned i=0;while(i<n&&s[i]!='\n'){line[i]=s[i];i++;}
+  line[i]=0;
+  if(row>=file_preview_scroll&&y+21<bottom){title(h,x,y,line);y+=23;}
+  s+=i;if(*s=='\n')s++;row++;
+ }
+ file_preview_lines=row;
+}
 static void live_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  title(h,left+18,78,"Tài liệu cục bộ");title_clipped(h,left+18,108,area-36,"Ổ ATA thử nghiệm / DOCS - chỉ đọc");
  panel(h,left+18,140,area-36,ht-146,ADE_BORDER,ADE_PANEL);
  char buf[180],*p;title(h,left+32,150,"DOCS/");title_clipped(h,left+88,150,area-120,live_files.path);
  if(live_files.preview_open){
-  p=ui_add(buf,"Xem trước: ");p=ui_num(p,live_files.preview_bytes);ui_add(p,live_files.preview_partial?" B (giới hạn)":" B");title_clipped(h,left+32,178,area-64,buf);
+  p=ui_add(buf,"Byte ");p=ui_num(p,live_files.preview_bytes?live_files.preview_start+1:0);p=ui_add(p,"-");p=ui_num(p,live_files.preview_start+live_files.preview_bytes);p=ui_add(p," / ");ui_num(p,live_files.preview_total);title_clipped(h,left+32,178,area-64,buf);
   /* Render only supported UTF-8 scalars; never treat a document as commands. */
-  char clean[ADE_FILES_PREVIEW_CAP+1];unsigned used=0;const char *s=live_files.preview;
-  while(*s){const char *q=s;unsigned c=ade_text_next(&s);if(c=='\n'||(c>=32&&c<=126)||(c>=0xa0&&c<=0x24f)||(c>=0x1e00&&c<=0x1eff)){while(q<s&&used<ADE_FILES_PREVIEW_CAP)clean[used++]=*q++;}else if(used<ADE_FILES_PREVIEW_CAP)clean[used++]='?';}clean[used]=0;
-  wrapped(h,left+32,212,area-64,ht-110,clean);
+  char clean[ADE_FILES_PREVIEW_CAP+4];unsigned used=0;const char *s=live_files.preview;
+  while(*s){const char *q=s;unsigned c=ade_text_next(&s);if(c=='\n'||(c>=32&&c<=126)||(c>=0xa0&&c<=0x24f)||(c>=0x1e00&&c<=0x1eff)){while(q<s&&used<sizeof clean-1)clean[used++]=*q++;}else if(used<sizeof clean-1)clean[used++]='?';}clean[used]=0;
+  live_preview_text(h,left+32,212,area-64,ht-136,clean);
+  const char *controls[]={"< P","N >","Up","Down"};for(unsigned i=0;i<4;i++){unsigned xx=left+32+i*62;panel(h,xx,ht-126,54,26,ADE_BORDER,ADE_ELEVATED);title(h,xx+8,ht-123,controls[i]);}
  }else{
   rounded(h,left+32,174,area-64,36,ADE_RADIUS_CONTROL,ADE_ELEVATED);title_clipped(h,left+44,181,area-88,file_query.length?file_query.input:"/ : tìm tên tài liệu");
   unsigned out[ADE_FILES_CAP],n=live_matches(out);if(file_offset>=n)file_offset=n?n-1:0;
@@ -174,7 +186,7 @@ static void live_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
   if(!n)title_clipped(h,left+32,224,area-64,live_files.scope?"Không có kết quả":"Không tìm thấy ổ dữ liệu DOCS");
  }
  const char *status=live_files.status==ADE_FILES_IO?"Lỗi đọc ổ dữ liệu":live_files.status==ADE_FILES_UNSUPPORTED?"Không hỗ trợ tập tin hoặc ổ dữ liệu":live_files.status==ADE_FILES_TRUNCATED?"Danh sách giới hạn 64 mục":"Chỉ đọc - không gửi dữ liệu ra ngoài";
- title_clipped(h,left+32,ht-90,area-64,status);title_clipped(h,left+32,ht-66,area-64,live_files.preview_open?"Esc / Backspace: quay lại":"Enter: mở | Up/Down: chọn | Backspace: về | U: USB");
+ title_clipped(h,left+32,ht-90,area-64,status);title_clipped(h,left+32,ht-66,area-64,live_files.preview_open?"P/N: trang | Up/Down: cuộn | Esc: về":"Enter: mở | Up/Down: chọn | Backspace: về | U: USB");
 }
 static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  if(file_live){live_draw(h,left,area,ht);return;}
@@ -930,7 +942,12 @@ int gop_key(char c){
   if(file_live){
    if(c=='u'||c=='U'){files_reset();desktop_draw();return 1;}
    if(c==27||c==8){live_back();desktop_draw();return 1;}
-   if(live_files.preview_open)return 1;
+   if(live_files.preview_open){
+    if(c=='n'||c=='N'){if(ade_files_next(&live_files))file_preview_scroll=0;desktop_draw();}
+    else if(c=='p'||c=='P'){if(ade_files_previous(&live_files))file_preview_scroll=0;desktop_draw();}
+    else if(c==1||c==2){if(c==1&&file_preview_scroll)file_preview_scroll--;else if(c==2&&file_preview_scroll+1<file_preview_lines)file_preview_scroll++;desktop_draw();}
+    return 1;
+   }
    if(c=='r'||c=='R'){if(live_files.scope)ade_files_refresh(&live_files);else live_mount();file_offset=0;desktop_draw();return 1;}
    if(c==10||c==13){live_open();desktop_draw();return 1;}
    if(c==1||c==2){unsigned out[ADE_FILES_CAP],n=live_matches(out);if(c==1&&file_offset)file_offset--;else if(c==2&&file_offset+1<n)file_offset++;desktop_draw();return 1;}
@@ -1058,6 +1075,11 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   if(screen==8&&!file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)&&mouse_y>=(int)h->height-70&&mouse_y<(int)h->height-40){live_mount();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}}
   if(screen==8&&file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;
    if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)){
+    if(live_files.preview_open&&mouse_y>=(int)h->height-126&&mouse_y<(int)h->height-100){
+     unsigned offset=(unsigned)mouse_x-left-32,slot=offset/62;
+     if(slot<4&&offset%62<54){const char keys[]={'p','n',1,2};gop_key(keys[slot]);}
+     mouse_buttons=buttons;cursor_draw(h);return;
+    }
     if(!live_files.preview_open&&mouse_y>=174&&mouse_y<210){gop_key('/');mouse_buttons=buttons;cursor_draw(h);return;}
     if(!live_files.preview_open&&mouse_y>=220&&mouse_y<(int)h->height-100){unsigned out[ADE_FILES_CAP],n=live_matches(out),idx=file_offset+(unsigned)(mouse_y-220)/36;if(idx<n){file_offset=idx;live_open();desktop_draw();}mouse_buttons=buttons;cursor_draw(h);return;}
     if(mouse_y>=(int)h->height-70&&mouse_y<(int)h->height-40){live_back();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}

@@ -112,3 +112,8 @@ The read-only document workspace supports validated FAT long filenames,
 including precomposed Vietnamese. Names are limited to 255 UTF-8 bytes per
 component; short aliases remain usable. Unicode case folding and normalization
 are not yet supported. No LFN creation or modification is available.
+
+In the local document workspace, use `P`/`N` or the page buttons to move
+between document chunks, Up/Down to scroll and Esc to return. UTF-8 text is
+validated; the byte range shows progress. The existing FAT chain budget
+still limits document size. Editing and writes remain unavailable.

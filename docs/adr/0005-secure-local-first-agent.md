@@ -272,3 +272,16 @@ an unbounded path into a fixed label. Tests use a real Vietnamese LFN fixture
 on the disposable host and QEMU disks. Limits: 255 UTF-8 bytes per component,
 eight components, ASCII case-insensitive lookup and exact non-ASCII matching;
 no Unicode normalization, full case folding, LFN writes or media sandbox.
+
+## Product checkpoint: paged local text reader
+
+The document viewer reads successive 2048-byte nominal windows with three
+bytes of lookahead, validates UTF-8 and assigns a scalar crossing a page
+boundary to the earlier page. It displays the actual byte range and total,
+allows previous/next and vertical line scrolling with keyboard or pointer,
+and rechecks file size and starting cluster before loading a page. Invalid
+text, failed reads and changed metadata stop the reader with a visible error.
+Host tests assert exact bytes on both sides of a Vietnamese scalar boundary;
+QEMU tests exercise next, previous, scroll and return navigation. The existing
+FAT chain budget still limits file size. This is not editing or write support;
+no new privileges, cloud routes or filesystem mutation are enabled.

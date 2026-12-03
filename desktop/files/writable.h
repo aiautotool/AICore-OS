@@ -124,8 +124,8 @@ static void ws_pointer(unsigned left,unsigned area,unsigned ht,int mx,int my){
   else {const char keys[]={'n','r','c','d'};ws_key(keys[slot]);}
   return;
  }
- if(ws_mode==1){if(my>=180&&my<214){ws_field=0;ws_cursor=ws_len(ws_name);}else if(my>=226&&my<(int)ht-150){ws_field=1;ws_cursor=ws_len(ws_text);}return;}
- if(ws_mode||ws_pending||!ws.ready||my<210||my>=(int)ht-126)return;
+ if(ws_mode){if(my>=180&&my<214){ws_field=0;ws_cursor=ws_len(ws_name);}else if(ws_mode==1&&my>=226&&my<(int)ht-150){ws_field=1;ws_cursor=ws_len(ws_text);}return;}
+ if(ws_pending||!ws.ready||my<210||my>=(int)ht-126)return;
  unsigned rank=(unsigned)(my-210)/36+ws_skip(ht);
  for(unsigned i=0;i<WS_FILES;i++)if(ws.files[i].state==(ws_trash?2u:1u)){if(!rank){if(ws_selected==i)ws_key(10);else ws_selected=i;return;}rank--;}
 }

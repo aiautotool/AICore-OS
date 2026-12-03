@@ -6,17 +6,24 @@ AICore OS là hệ điều hành AI đang phát triển, với kernel freestandi
 
 ## Giao diện native
 
-Ảnh được chụp trực tiếp từ QEMU/OVMF, kernel x86-64 UEFI, RAM 2 GiB và Qwen3 0.6B GGUF. Ethernet trong ảnh là card RTL8139 giả lập. Các mục chưa hỗ trợ được hiển thị rõ trên giao diện.
+Ảnh dưới đây được chụp trực tiếp từ QEMU/OVMF sau khi boot nhánh
+`ade/window-controls-2.0`, với kernel x86-64 UEFI, 4 vCPU và RAM 2 GiB.
+Các cửa sổ Home là surface native có thể focus, kéo và đóng; Files là workspace
+FAT/USB read-only thật trong guest. Bản chụp này dùng image rỗng nên trạng thái
+model được hiển thị là chưa nạp, không dùng dữ liệu mẫu.
 
-| Home | AI Chat |
+| Home workspace | Launcher |
 | --- | --- |
-| ![Home](docs/screenshots/home.png) | ![AI Chat](docs/screenshots/chat.png) |
-| **Model Manager** | **Network** |
-| ![Model Manager](docs/screenshots/models.png) | ![Network](docs/screenshots/network.png) |
-| **System Settings** | **Terminal** |
-| ![System Settings](docs/screenshots/settings.png) | ![Terminal](docs/screenshots/terminal.png) |
-| **AI API** | **About** |
-| ![AI API](docs/screenshots/ai-api.png) | ![About](docs/screenshots/about.png) |
+| ![Home workspace](docs/screenshots/home.png) | ![Native launcher](docs/screenshots/launcher.png) |
+| **AI Chat** | **Files** |
+| ![AI Chat](docs/screenshots/chat.png) | ![Files workspace](docs/screenshots/files.png) |
+| **Terminal** | **AI API** |
+| ![Terminal](docs/screenshots/terminal.png) | ![AI API](docs/screenshots/ai-api.png) |
+
+Các ảnh này được tạo lại bằng `tests/uefi_vm_test.py --empty --cores 4
+--gui-screenshots`; không phải mockup thiết kế. Các trang Model Manager,
+Network, System Settings và About vẫn có trong source và sẽ được chụp lại khi
+workflow tương ứng được kiểm thử trên nhánh này.
 
 Giao diện hỗ trợ bàn phím và chuột PS/2 thử nghiệm. Chọn mục bằng phím mũi tên hoặc chuột; `Esc` trở về Home, `T` mở Terminal và lệnh `exit` trở lại giao diện. Một số tab chỉ mô tả chức năng chưa có. Model Store, nhập đầy đủ Unicode, USB HID và lưu lịch sử chat chưa hoàn thiện.
 

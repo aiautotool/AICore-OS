@@ -208,7 +208,7 @@ platform-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/platform_test.c drivers/firmware/discovery.c fs/vfs.c net/ethernet.c -o build/platform-test
 	./build/platform-test
 
-.PHONY: platform-linux-test linux-target platform-native-compile dual-platform-test task-engine-test agent-engine-test
+.PHONY: platform-linux-test linux-target platform-native-compile dual-platform-test task-engine-test agent-engine-test tool-router-test
 platform-linux-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iplatform tests/platform_abstraction_test.c platform/linux.c -o build/platform-linux-test
 	./build/platform-linux-test
@@ -228,8 +228,12 @@ task-engine-test: | build
 	./build/task-engine-test
 
 agent-engine-test: | build
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/agent_engine_integration_test.c desktop/agent/engine.c -o build/agent-engine-test
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/agent_engine_integration_test.c desktop/agent/engine.c desktop/agent/tool_registry.c -o build/agent-engine-test
 	./build/agent-engine-test
+
+tool-router-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent -Iai/provider tests/tool_router_test.c desktop/agent/tool_registry.c ai/provider/router.c ai/provider/provider.c -o build/tool-router-test
+	./build/tool-router-test
 
 NATIVE_CC ?= $(CC)
 NATIVE_CFLAGS ?= -ffreestanding -m64 -mno-red-zone

@@ -77,6 +77,14 @@ static int within_workspace(const AdeAgentEngine *e, const char *path) {
     return strncmp(root, resolved, n) == 0 && (resolved[n] == '/' || resolved[n] == '\0');
 }
 
+static int read_tool(const AdeToolCall *call, void *ctx) {
+    return call && ctx && within_workspace((const AdeAgentEngine *)ctx, call->path);
+}
+
+static int report_tool(const AdeToolCall *call, void *ctx) {
+    return call && ctx && within_workspace((const AdeAgentEngine *)ctx, call->path);
+}
+
 static int audit(AdeAgentEngine *e, const char *event, const char *path, const char *detail) {
     FILE *f = fopen(e->audit_file, "a");
     if (!f) return 0;
@@ -110,6 +118,9 @@ int ade_engine_init(AdeAgentEngine *e, const char *workspace, const char *report
         snprintf(e->audit_file, sizeof e->audit_file, "%s", audit_file) >= (int)sizeof e->audit_file) return 0;
     struct stat st;
     if (stat(e->workspace, &st) != 0 || !S_ISDIR(st.st_mode)) return 0;
+    ade_tools_init(&e->tools);
+    if (!ade_tools_register(&e->tools, ADE_TOOL_READ_FILE, ADE_CAP_READ_WORKSPACE, read_tool) ||
+        !ade_tools_register(&e->tools, ADE_TOOL_WRITE_REPORT, ADE_CAP_WRITE_REPORT, report_tool)) return 0;
     e->state = ADE_ENGINE_IDLE;
     return audit(e, "engine_init", 0, "local_only");
 }
@@ -148,7 +159,9 @@ int ade_engine_execute(AdeAgentEngine *e) {
         AdePlanStep *step = &e->plan.steps[i];
         if (e->cancel_requested) { e->state = ADE_ENGINE_CANCELLED; audit(e, "task_cancelled", 0, "cooperative_boundary"); persist(e); return 0; }
         if (step->type != ADE_STEP_READ_FILE) continue;
-        if (!within_workspace(e, step->path)) { e->state = ADE_ENGINE_FAILED; audit(e, "read_denied", step->path, "outside_workspace"); persist(e); return 0; }
+        AdeToolCall read_call = {ADE_TOOL_READ_FILE, ""};
+        snprintf(read_call.path, sizeof read_call.path, "%s", step->path);
+        if (!ade_tools_execute(&e->tools, &read_call, e->capabilities, e)) { e->state = ADE_ENGINE_FAILED; audit(e, "read_denied", step->path, "tool_capability_or_workspace"); persist(e); return 0; }
         int fd = open(step->path, O_RDONLY | O_NOFOLLOW);
         if (fd < 0) { e->state = ADE_ENGINE_FAILED; audit(e, "read_failed", step->path, strerror(errno)); persist(e); return 0; }
         char content[ADE_ENGINE_CONTENT]; ssize_t n = read(fd, content, sizeof content - 1u); close(fd);
@@ -159,7 +172,9 @@ int ade_engine_execute(AdeAgentEngine *e) {
         used += added; ++e->files_read; e->bytes_read += (unsigned)n;
         audit(e, "file_read", step->path, "authorized_workspace_read"); persist(e);
     }
-    if (!within_workspace(e, e->report)) { e->state = ADE_ENGINE_FAILED; audit(e, "write_denied", e->report, "outside_workspace"); persist(e); return 0; }
+    AdeToolCall write_call = {ADE_TOOL_WRITE_REPORT, ""};
+    snprintf(write_call.path, sizeof write_call.path, "%s", e->report);
+    if (!ade_tools_execute(&e->tools, &write_call, e->capabilities, e)) { e->state = ADE_ENGINE_FAILED; audit(e, "write_denied", e->report, "tool_capability_or_workspace"); persist(e); return 0; }
     FILE *out = fopen(e->report, "w");
     if (!out || fwrite(report, 1u, (size_t)used, out) != (size_t)used) { if (out) fclose(out); e->state = ADE_ENGINE_FAILED; audit(e, "report_failed", e->report, "write_error"); persist(e); return 0; }
     fclose(out); e->state = ADE_ENGINE_COMPLETED; audit(e, "report_written", e->report, "local_artifact"); persist(e); return 1;

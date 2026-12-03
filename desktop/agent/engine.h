@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "tool_registry.h"
 
 #define ADE_ENGINE_PATH 512u
 #define ADE_ENGINE_FILES 32u
@@ -52,6 +53,7 @@ typedef struct {
     unsigned files_read;
     unsigned bytes_read;
     AdeAgentPlan plan;
+    AdeToolRegistry tools;
 } AdeAgentEngine;
 
 int ade_engine_init(AdeAgentEngine *engine, const char *workspace, const char *report,

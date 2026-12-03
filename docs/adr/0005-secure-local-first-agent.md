@@ -1,0 +1,92 @@
+# ADR 0005 — Secure local-first consumer AI agent
+
+Status: accepted product direction; implementation and security acceptance pending.
+
+## Decision
+
+AICore-OS is a native AI agent operating system for ordinary users, not an
+AI Studio or IDE. Local execution is the default. After a compatible model
+is installed, everyday assistant tasks must work offline without an AI
+subscription, account or purchased API tokens. Local inference still uses
+hardware, storage and electricity. Optimize for usable latency, privacy,
+reliability and RAM rather than maximum model size.
+
+## Provider boundary
+
+Introduce a provider-neutral inference interface with capability discovery,
+request limits, cancellation, streaming and explicit error handling. Keep
+the existing native runtime as the initial local provider.
+
+* Local: no cloud inference or automatic external fallback.
+* Hybrid (opt-in): local first; remote inference only for an explicitly
+  authorized destination, data scope and cost policy.
+* External (opt-in BYOK): user-selected endpoint/model and user-owned API
+  credentials. Start with a narrowly supported OpenAI-compatible protocol;
+  other providers require explicit compatibility tests.
+
+No credential should be passed to the model. Provider output is untrusted
+data, never an executable command. Remote providers must not inherit tool
+permissions. Local mode must deny remote inference even if a key exists.
+Never silently upload files, conversation history or telemetry. Do not
+automatically retry a paid request if billing status is unknown.
+
+## Trust boundaries
+
+User intent -> untrusted planner -> typed tool proposal -> trusted broker ->
+policy/consent -> scoped native tool -> structured result.
+
+Require least privilege, validated arguments, canonical paths, scope checks,
+bounded resource use, and a visible preview/confirmation for consequential
+actions. Documents, web pages and model responses cannot grant authority.
+Read-only actions may be streamlined only within a user-approved scope.
+Journal approved action IDs, outcomes and timestamps without prompts,
+credentials or document contents by default. Support cancellation and
+undo where the underlying operation is reversible.
+
+External connections remain disabled until authenticated TLS with hostname
+and certificate validation, safe credential storage and explicit consent
+are implemented and tested. Do not ship plaintext key storage as a shortcut.
+Credential encryption requires a real key-management design, not a key
+embedded in the binary. Treat physical access, malicious model/document
+content, untrusted network peers and compromised providers as threats.
+
+Existing inbound HTTP services need a separate audit. Do not expose an
+unauthenticated native service to untrusted networks. Local loopback or
+authenticated access controls must be verified before wider distribution.
+Provider API credentials and inbound OS access credentials are distinct.
+
+## Performance and product UX
+
+Prefer a deterministic fast path for common OS actions. Benchmark small
+quantized models on supported hardware before choosing defaults; larger
+local models are optional. Record cold/warm time-to-first-token, tokens/s,
+peak RAM, task success, cancellation and energy where measurable. Do not
+promise throughput before testing. No compulsory cloud fallback.
+
+Show the active provider, offline availability and, for remote requests,
+the data destination and any known price estimate. Unknown pricing must
+be labeled unknown. A token cap is not a guaranteed monetary cap.
+Provide a configurable budget, credential removal and permission revocation.
+Keep provider controls in advanced settings, not on the everyday home screen.
+
+## Delivery gates
+
+1. Local-only provider and policy boundary; offline acceptance with networking
+   unavailable and denied-cloud tests. Preserve existing local chat.
+2. Typed tool broker with explicit scopes, consent, cancellation, injection
+   tests and non-secret audit events.
+3. Network-service hardening, TLS trust and credential storage threat model
+   plus negative tests. No cloud activation until these pass.
+4. Optional BYOK provider adapter with a mock transport for tests, request
+   limits, explicit egress consent, no silent fallback and revocation tests.
+5. Consumer workflows: files, calendar, notifications, settings and media
+   using genuine backend capabilities, measured on representative hardware.
+
+## Current limitations
+
+This decision does not implement the provider abstraction, TLS, key vault,
+sandboxing, Secure Boot, disk encryption or cloud providers. The current
+assistant uses a bounded local intent router and existing local chat;
+it is not a general autonomous planner. A 32 MiB kernel heap and incomplete
+storage/network foundations constrain delivery. Verify each acceptance gate
+before claiming it is supported. No baseline merge is authorized by this ADR.

@@ -349,7 +349,7 @@ static void desktop_window_draw(const UefiBoot *h){
   rect(h,x+1,y+34,ww-2,1,0x3b5690);title(h,x+12,y+8,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
   if(ww>=160){title(h,x+ww-93,y+8,"-");title(h,x+ww-59,y+8,w->maximized?"R":"+");}
   title(h,x+ww-25,y+8,"X");
-  if(!w->maximized){for(unsigned i=0;i<3;i++)rect(h,x+ww-5-3*i,y+hh-4,2,2+3*i,0x94a3b8);}
+  if(!w->maximized){for(unsigned i=0;i<3;i++)rect(h,x+ww-5-3*i,y+hh-4-3*i,2,2+3*i,0x94a3b8);}
   if(w->id==1){PmmStats m=rest_memory_stats();char line[80],*p=ui_add(line,"RAM managed: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,x+16,y+52,line);
    p=ui_add(line,"RAM free: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,x+16,y+80,line);
    title(h,x+16,y+108,"CPU usage: unavailable");}

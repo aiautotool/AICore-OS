@@ -37,9 +37,11 @@ static void ws_key(char c){
   if(c==27){if(ws_discard){ws_draft_clear();ws_select();ws_message="Đã bỏ bản nháp";}else{ws_discard=1;ws_message="Nhấn Esc lần nữa để bỏ bản nháp";}return;}
   if(c==9&&ws_mode==1){ws_field^=1;ws_cursor=ws_len(ws_field?ws_text:ws_name);ws_discard=0;return;}
   char*s=ws_field?ws_text:ws_name;unsigned n=ws_len(s),cap=ws_field?WS_TEXT:WS_NAME;
-  if(c==3){if(ws_cursor)ws_cursor--;return;}
-  if(c==4){if(ws_cursor<n)ws_cursor++;return;}
-  if(c==8){if(!ws_cursor)return;for(unsigned i=ws_cursor-1;i<n;i++)s[i]=s[i+1];ws_cursor--;}
+  if(c==3){if(ws_cursor){do{ws_cursor--;}while(ws_cursor&&((unsigned char)s[ws_cursor]&0xc0)==0x80);}return;}
+  if(c==4){if(ws_cursor<n){do{ws_cursor++;}while(ws_cursor<n&&((unsigned char)s[ws_cursor]&0xc0)==0x80);}return;}
+  if(c==8){if(!ws_cursor)return;unsigned end=ws_cursor;
+   do{ws_cursor--;}while(ws_cursor&&((unsigned char)s[ws_cursor]&0xc0)==0x80);
+   for(unsigned i=ws_cursor,j=end;j<=n;i++,j++)s[i]=s[j];}
   else if(((unsigned char)c>=32&&(unsigned char)c<=126)||(ws_field&&c==10)){
    if(n+1>=cap){ws_message="Đã đạt giới hạn";return;}
    for(unsigned i=n+1;i>ws_cursor;i--)s[i]=s[i-1];s[ws_cursor++]=c;
@@ -86,6 +88,8 @@ static void ws_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
   if(ws_mode==1){
    panel(h,x,226,w,ht-370,ws_field?ADE_PRIMARY:ADE_BORDER,ADE_ELEVATED);
    char view[401];n=ws_len(ws_text);unsigned pos=ws_field?ws_cursor:n,start=pos>120?pos-120:0,end=start+398<n?start+398:n;k=0;
+   while(start<pos&&((unsigned char)ws_text[start]&0xc0)==0x80)start++;
+   while(end>start&&((unsigned char)ws_text[end]&0xc0)==0x80)end--;
    for(unsigned i=start;i<=end;i++){if(ws_field&&i==pos)view[k++]='|';if(i<end)view[k++]=ws_text[i];}
    view[k]=0;wrapped(h,x+10,236,w-20,ht-150,view);
    p=ui_add(info,"Byte: ");p=ui_num(p,n);ui_add(p," / 1975");title_clipped(h,x,ht-143,w,info);

@@ -47,16 +47,20 @@ with tempfile.TemporaryDirectory() as td:
                 def hmp(c):
                     mon.sendall((c+'\n').encode());time.sleep(.5);return mon.recv(65536)
                 def shot(name):
-                    p=ROOT/f'build/uefi-gui-workspace-{name}.ppm';hmp('screendump '+str(p));return p.read_bytes().split(b'\n',3)[3]
+                    p=ROOT/f'build/uefi-gui-workspace-{name}.ppm';hmp('screendump '+str(p));magic,dims,maxval,data=p.read_bytes().split(b'\n',3)
+                    w,h=map(int,dims.split());assert magic==b'P6' and maxval==b'255' and len(data)==w*h*3
+                    # Exclude clock, sidebars and pointer; compare application interior.
+                    left=(225 if w>=800 else 135)+12;right=235 if w>1050 else 0;area=w-left-right-24
+                    return b''.join(data[(y*w+left+32)*3:(y*w+left+area-32)*3] for y in range(150,h-100))
                 time.sleep(3);hmp('sendkey f');time.sleep(1);hmp('sendkey d');time.sleep(1)
                 root=shot('root');hmp('sendkey ret');time.sleep(1);nested=shot('nested')
                 hmp('sendkey ret');time.sleep(1);preview=shot('preview')
                 assert root!=nested and nested!=preview,'directory or preview did not open'
                 hmp('sendkey backspace');time.sleep(1);back=shot('back')
                 # Compare central panel; status clock is outside this region.
-                assert back!=preview,'preview did not close'
+                assert back==nested,'preview did not restore nested directory'
                 hmp('sendkey backspace');time.sleep(1);parent=shot('parent')
-                assert parent!=back,'parent navigation did not change'
+                assert parent==root,'parent navigation did not restore root directory'
                 print('PASS live workspace navigation and preview framebuffer transitions')
         finally:
             proc.terminate()

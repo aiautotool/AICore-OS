@@ -254,3 +254,8 @@ large document support, persistent operations and user-facing permissions
 are still product release gates. A separate QEMU PC fixture attaches a real
 IDE disk and captures workspace transitions. Framebuffer changes are not
 proof of visual quality or text content; host storage regression is separate.
+
+The storage host regression also exercises the actual browser state with
+real disposable FAT sectors, exact preview bytes, empty text, preview
+clearing, read-only callbacks and unchanged write counters. Guest capture
+comparison excludes the clock and requires restoration of the parent view.

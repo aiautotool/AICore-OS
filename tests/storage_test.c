@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "../desktop/files/browser.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -49,6 +50,15 @@ static void relative_tests(FILE*fp,BlockDevice raw,BlockCache*cache,uint64_t bas
  const char *invalid[]={"../MODEL.RAM","NOTES/../MODEL.RAM","/MODEL.RAM","NOTES//README.TXT","NOTES/","NOTES/./README.TXT","C:MODEL.RAM","NOTES\\\\README.TXT","TOOLONGGG.TXT","A/B/C/D/E/F/G/H/I","NOTES/%2e%2e"};
  for(unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++)assert(!fat_stat_relative(&v,0,invalid[i],&e));
  assert(reads==before);
+ /* Product browser uses the same real sectors; rename test root entry to DOCS. */
+ assert(rd(fp,rl,work));memcpy(work+32,"DOCS       ",11);assert(wr(fp,rl,work)&&fl(fp));
+ d=block_cache(cache,raw);AdeFiles browser={0};unsigned saved_writes=writes;
+ assert(ade_files_mount(&browser,d)&&browser.count==2&&!browser.volume.geometry.dev.write);
+ assert(ade_files_match(&browser.entries[0],"readme")&&!ade_files_match(&browser.entries[0],"MODEL"));
+ assert(ade_files_open(&browser,0)&&browser.preview_open&&browser.preview_bytes==5&&!strcmp(browser.preview,"hello"));
+ assert(ade_files_back(&browser)&&!browser.preview_open&&browser.preview[0]==0);
+ assert(ade_files_open(&browser,1)&&browser.preview_open&&browser.preview_bytes==0);
+ assert(ade_files_back(&browser)&&ade_files_refresh(&browser)&&writes==saved_writes);
  /* Duplicate names fail closed; a directory alias to the root is refused. */
  entry(dir+128,"README  TXT",32,7,5);entry(dir+160,"ROOT       ",16,2,0);
  assert(wr(fp,rl+4,dir)&&fl(fp));d=block_cache(cache,raw);assert(fat_mount(&v,d,base,n));

@@ -199,7 +199,7 @@ static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  }
  if(!shown)title_clipped(h,left+38,row,area-76,n?"Không tìm thấy":"Danh mục chưa khả dụng");
  title_clipped(h,left+38,ht-90,area-76,h->catalog_version!=UEFI_CATALOG_VERSION?"Firmware catalog unavailable":h->catalog_state==UEFI_CATALOG_COMPLETE?"Snapshot đầy đủ - không cập nhật trực tiếp":"Snapshot giới hạn - có thể thiếu mục");
- title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"/ : tìm | D: ổ tài liệu | Up/Down | Esc: Home");
+ title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"D hoặc click dòng này: ổ tài liệu | / : tìm");
 }
 static void stroke(const UefiBoot*h,int x0,int y0,int x1,int y1,unsigned width,uint32_t color){
  int dx=x1>x0?x1-x0:x0-x1, sx=x0<x1?1:-1, dy=-(y1>y0?y1-y0:y0-y1), sy=y0<y1?1:-1, err=dx+dy;
@@ -1055,6 +1055,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
    if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42){int target=(mouse_y-73)/42;if(target!=5){terminal_mode=0;desktop=1;screen=target==6?7:target==7?6:target;input_epoch++;mouse_saved=0;desktop_draw();}}
    mouse_buttons=buttons;cursor_draw(h);return;
   }
+  if(screen==8&&!file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)&&mouse_y>=(int)h->height-70&&mouse_y<(int)h->height-40){live_mount();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}}
   if(screen==8&&file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;
    if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)){
     if(!live_files.preview_open&&mouse_y>=174&&mouse_y<210){gop_key('/');mouse_buttons=buttons;cursor_draw(h);return;}
@@ -1088,8 +1089,8 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   }
   if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42)selected=(mouse_y-73)/42;
   else if(screen==0&&mouse_y>=150&&mouse_y<300){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=120&&mouse_x>=(int)left&&mouse_x<(int)(left+area)){unsigned cw=(area-24)/4,col=((unsigned)mouse_x-left)/(cw+8);if(col<4)selected=(int)col+1;}}
-  if(selected==5){open_terminal();mouse_buttons=buttons;return;}
-  if(selected>=0&&selected<=7){screen=selected==6?7:selected==7?6:selected;mouse_saved=0;desktop_draw();}
+  if(selected==5){if(screen==8)files_reset();open_terminal();mouse_buttons=buttons;return;}
+  if(selected>=0&&selected<=7){if(screen==8)files_reset();screen=selected==6?7:selected==7?6:selected;mouse_saved=0;desktop_draw();}
  }
  mouse_buttons=buttons;cursor_draw(h);
 }

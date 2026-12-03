@@ -58,8 +58,8 @@ static inline int ade_files_match(const FatEntry *e,const char*q){
 }
 static inline int ade_files_text(const char *s){
  unsigned n=0;while(s[n])n++;
- return n>=4&&s[n-4]=='.'&&((ade_files_lower(s[n-3])=='t'&&ade_files_lower(s[n-2])=='x'&&ade_files_lower(s[n-1])=='t')||
- (ade_files_lower(s[n-3])=='l'&&ade_files_lower(s[n-2])=='o'&&ade_files_lower(s[n-1])=='g')) ||
+ return (n>=4&&s[n-4]=='.'&&((ade_files_lower(s[n-3])=='t'&&ade_files_lower(s[n-2])=='x'&&ade_files_lower(s[n-1])=='t')||
+ (ade_files_lower(s[n-3])=='l'&&ade_files_lower(s[n-2])=='o'&&ade_files_lower(s[n-1])=='g'))) ||
  (n>=3&&s[n-3]=='.'&&ade_files_lower(s[n-2])=='m'&&ade_files_lower(s[n-1])=='d');
 }
 static inline int ade_files_open(AdeFiles*b,unsigned index){

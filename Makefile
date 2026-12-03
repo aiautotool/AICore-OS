@@ -207,6 +207,28 @@ vmm-test: | build
 platform-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/platform_test.c drivers/firmware/discovery.c fs/vfs.c net/ethernet.c -o build/platform-test
 	./build/platform-test
+
+.PHONY: platform-linux-test linux-target platform-native-compile dual-platform-test
+platform-linux-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iplatform tests/platform_abstraction_test.c platform/linux.c -o build/platform-linux-test
+	./build/platform-linux-test
+
+linux-target: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iplatform platform/linux_main.c platform/linux.c -o build/aicore-linux
+	./build/aicore-linux
+
+platform-native-compile: | build
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -Iplatform -c platform/native.c -o build/platform-native.o
+
+dual-platform-test: platform-linux-test platform-native-compile
+	@echo "PASS dual platform targets (Linux runtime + Native freestanding adapter)"
+
+NATIVE_CC ?= $(CC)
+NATIVE_CFLAGS ?= -ffreestanding -m64 -mno-red-zone
+ifeq ($(shell uname -m),arm64)
+NATIVE_CC := clang
+NATIVE_CFLAGS := --target=x86_64-unknown-elf -ffreestanding -m64 -mno-red-zone
+endif
 uefi: build/uefi/kernel.elf
 	$(MAKE) -C boot/uefi
 

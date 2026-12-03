@@ -1,6 +1,12 @@
 # Master roadmap
 
-Status at baseline `6bbbe2f`, 2026-12-02. Priorities: P0 blocker, P1 core, P2 product, P3 optimization, P4 ecosystem. Milestones are dependency gates, not version claims.
+Status at baseline `ade/window-controls-2.0` (`f8d077d`), 2026-12-03. Priorities: P0 blocker, P1 core, P2 product, P3 optimization, P4 ecosystem. Milestones are dependency gates, not version claims.
+
+## Dual Platform Development Program
+
+Milestone 1 is active on `ade/window-controls-2.0`. The first platform boundary is now executable: `platform/platform.h` defines the shared probe, monotonic-clock and memory-capability contract; `platform/linux.c` provides a hosted Linux implementation; `platform/native.c` provides a freestanding Native implementation that preserves the UEFI clock path. `make dual-platform-test linux-target` is the local regression gate. The Native UEFI image and GUI remain the compatibility baseline, while the Linux target is an independent hosted executable. No unavailable feature is represented as a completed service.
+
+Milestone 2 (Agent Core) follows only after this foundation is committed: task lifecycle, tool registry, permission checks, persistent memory and audit events must be implemented against the common contract and tested on both adapters.
 
 1. **A — Foundation stabilization (active; P0).** Reproducible isolated builds, regression gates, memory/interrupt audit, UEFI model-free/fixture boot, ACPI and USB foundations, observable failures. Accept only after clean rebuild plus named QEMU tests and explicit physical-hardware status. Risk: `v1.2-polish` has newer divergent PCI/xHCI work; reconcile deliberately, do not overwrite or silently merge.
 2. **B — General kernel (P0/P1).** Per-process address spaces and fault recovery → contexts/timer/synchronization → scheduler/user transitions → versioned syscall/IPC → isolated ELF test application and VFS semantics. Accept with protection, fairness and failure tests. Design privilege and ownership together; no privileged-agent shortcut.

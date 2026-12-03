@@ -1,6 +1,15 @@
 # Project state
 
-Last updated: 2026-12-02. This file tracks the local development state; it does not certify physical hardware.
+Last updated: 2026-12-03. This file tracks the local development state; it does not certify physical hardware.
+
+## Dual-platform program (current)
+
+- **Active branch:** `ade/window-controls-2.0`.
+- **Baseline:** branch `2.0`, commit `f8d077d` (with the previously pushed desktop screenshot update `0f8532b`).
+- **Current milestone:** Milestone 1 — Dual Platform Foundation.
+- **Implemented:** a small platform abstraction contract in `platform/platform.h`, a Linux adapter using POSIX monotonic time and `/proc/meminfo`, and a freestanding Native adapter using the existing firmware/TSC path. The Linux target and Native adapter compile independently; no Native kernel path was replaced.
+- **Acceptance evidence:** `make dual-platform-test linux-target` passes on the development host; `python3 tests/uefi_vm_test.py --empty --cores 4` passes the existing Native UEFI regression. The Linux memory probe reports unavailable on macOS because `/proc/meminfo` is Linux-only; this is an explicit capability result, not sample data.
+- **Scope boundary:** this milestone does not claim user-mode isolation, GPU support, Wi-Fi support, agent services, or physical hardware compatibility. Those remain later milestones.
 
 - **Active branch:** `v1.3-hardware-foundation`.
 - **Approved baseline:** `6bbbe2f203ed56d4b860ece9b63a8036f727fe02` (explicitly named by owner). Remote branch matched after explicit fetch on 2026-12-02; working tree was clean.

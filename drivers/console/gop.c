@@ -518,8 +518,9 @@ static AdeShellRect agent_button(AdeShellRect r,unsigned i){
  return (AdeShellRect){r.x+16+(int)(i%3)*(w+8),r.y+108+(int)(i/3)*44,w,38};
 }
 static void agent_request(const char *s){
- ade_agent_reset(&user_agent);while(*s&&ade_agent_edit(&user_agent,(unsigned char)*s))s++;
- ade_agent_preview(&user_agent);desktop_draw();
+ ade_agent_reset(&user_agent);
+ if(ade_agent_insert_utf8(&user_agent,s))ade_agent_preview(&user_agent);
+ desktop_draw();
 }
 static int agent_dispatch(AdeAgentAction action,void *ctx){
  (void)ctx;

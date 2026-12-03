@@ -159,3 +159,15 @@ tone placement, repeated-key escapes, normalization of combining sequences,
 visual glyph rendering and IME support in other apps remain follow-up work.
 No new action scope or cloud egress is introduced. Host tests cover common
 commands, byte limits and approval invalidation; verify CI before release.
+
+## Checkpoint: Vietnamese native typography
+
+The GOP desktop renderer now decodes UTF-8 scalars, looks up Vietnamese
+precomposed glyphs in a generated Inter atlas, and clips/wraps without
+splitting UTF-8 sequences. The UEFI build needs Python Pillow (python3-pil
+on Debian/Ubuntu) to generate the atlas from assets/fonts/Inter.ttf;
+no font download or runtime dependency is introduced. Assistant presets
+and selected labels are localized; chat backspace preserves scalar boundaries.
+The host desktop-font-test covers widths, malformed input and glyph presence.
+This is not full Unicode shaping, grapheme segmentation or full localization.
+Visual fidelity and actual UEFI framebuffer interaction still need acceptance.

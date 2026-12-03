@@ -7,7 +7,7 @@
 #include "../../desktop/agent/broker.h"
 #include "../../ai/provider/provider.h"
 #include "../../desktop/theme/theme.h"
-#include "inter_font.h"
+#include "text_font.h"
 #include "wallpaper.h"
 #include "rest.h"
 #include "discovery.h"
@@ -64,31 +64,26 @@ static void clear(const UefiBoot*h){volatile uint32_t*f=(void*)h->fb;for(unsigne
 static unsigned glyph(char c,unsigned r){if(c>='a'&&c<='z')c-=32;if(c>='A'&&c<='Z')return font[c-'A'][r];if(c>='0'&&c<='9')return font[c-'0'+26][r];if(c==' ')return 0;if(c=='.')return r==6?4:0;if(c==':')return r==2||r==5?4:0;if(c=='-')return r==3?14:0;if(c=='/')return 1u<<(r<5?r:4);if(c=='>')return r<4?1u<<r:1u<<(6-r);return r==0||r==6?14:17;}
 static void text_scaled(const UefiBoot*h,unsigned x0,unsigned y0,const char*s,unsigned scale){
  volatile uint32_t*f=(void*)h->fb;
- for(;*s&&x0<h->width;s++){unsigned ch=(unsigned char)*s;if(ch<32||ch>126)ch=63;
+ while(*s&&x0<h->width){AdeGlyph glyph=ade_text_glyph(ade_text_next(&s));
   for(unsigned r=0;r<21&&y0+r*scale<h->height;r++)for(unsigned c=0;c<16&&x0+c*scale<h->width;c++){
-   unsigned n=r*16+c,v=inter_font[ch-32][n/2],alpha=(n&1)?v&15:v>>4;if(!alpha)continue;
+   unsigned n=r*16+c,v=glyph.pixels[n/2],alpha=(n&1)?v&15:v>>4;if(!alpha)continue;
    uint64_t pos=(uint64_t)(y0+r*scale)*h->stride+x0+c*scale;uint32_t bg=rgb(h,f[pos]);
    unsigned rr=(((bg>>16)&255)*(15-alpha)+255*alpha)/15,gg=(((bg>>8)&255)*(15-alpha)+255*alpha)/15,bb=((bg&255)*(15-alpha)+255*alpha)/15;
    rect(h,x0+c*scale,y0+r*scale,scale,scale,(rr<<16)|(gg<<8)|bb);
   }
-  x0+=inter_advance[ch-32]*scale;
+  x0+=glyph.advance*scale;
  }
 }
 static void title(const UefiBoot*h,unsigned x0,unsigned y0,const char*s){text_scaled(h,x0,y0,s,1);}
 /* Inter glyphs have a 16-pixel raster even when their advance is narrower. */
 static void title_clipped(const UefiBoot*h,unsigned x,unsigned y,unsigned width,const char*s){
  if(width<16)return;
- char buf[96];unsigned n=0,used=0;
- while(s[n]&&n<sizeof buf-1){
-  unsigned ch=(unsigned char)s[n];if(ch<32||ch>126)ch=63;
-  if(used+16>width)break;
-  buf[n++]=(char)ch;used+=inter_advance[ch-32];
- }
- if(s[n]){
-  unsigned dots=2*inter_advance['.'-32]+16;
-  while(n&&((used+dots>width)||n>sizeof buf-4)){unsigned ch=(unsigned char)buf[--n];used-=inter_advance[ch-32];}
-  if(used+dots<=width&&n<=sizeof buf-4){buf[n++]='.';buf[n++]='.';buf[n++]='.';}
- }
+ char buf[128];unsigned n=ade_text_fit(s,width,sizeof buf-1);
+ int clipped=s[n]!=0;
+ unsigned dots=2*inter_advance['.'-32]+16;
+ if(clipped&&width>=dots)n=ade_text_fit(s,width-dots+16,sizeof buf-4);
+ for(unsigned i=0;i<n;i++)buf[i]=s[i];
+ if(clipped&&width>=dots){buf[n++]='.';buf[n++]='.';buf[n++]='.';}
  buf[n]=0;title(h,x,y,buf);
 }
 static void console_put(char c){const UefiBoot*h=uefi_boot;if(!valid(h)||desktop)return;if(!started){clear(h);rect(h,0,0,h->width,40,0x17365b);title(h,12,12,"AICore OS Terminal - type exit to return to desktop");y=48;started=1;}if(c=='\r')return;if(c=='\n'||x+12>h->width){x=0;y+=16;if(y+16>h->height){volatile uint32_t*f=(void*)h->fb;for(unsigned r=top;r+16<h->height;r++)for(unsigned col=0;col<h->width;col++)f[(uint64_t)r*h->stride+col]=f[(uint64_t)(r+16)*h->stride+col];for(unsigned r=h->height-16;r<h->height;r++)for(unsigned col=0;col<h->width;col++)f[(uint64_t)r*h->stride+col]=0x101010;y-=16;}if(c=='\n')return;}if(c=='\b'){if(x>=12)x-=12;return;}volatile uint32_t*f=(void*)h->fb;for(unsigned r=0;r<16;r++)for(unsigned col=0;col<12;col++)f[(uint64_t)(y+r)*h->stride+x+col]=(r<14&&col<10&&(glyph(c,r/2)&(16>>(col/2))))?0xeeeeee:0x101010;x+=12;}
@@ -192,11 +187,14 @@ static void app_tile(const UefiBoot*h,unsigned x,unsigned y,unsigned id,unsigned
 }
 static void logo(const UefiBoot*h,unsigned px,unsigned py){stroke(h,px,py+30,px+16,py,5,0x47d4f8);stroke(h,px+16,py,px+32,py+30,5,0x678bff);stroke(h,px+32,py+30,px+16,py+22,5,0xc879f6);stroke(h,px+16,py+22,px,py+30,5,0xa67cff);}
 static void wrapped(const UefiBoot*h,unsigned x,unsigned y,unsigned maxw,unsigned maxy,const char*text){
- char line[100];unsigned n=0,width=0;for(;*text&&y+21<maxy;text++){
-  unsigned ch=(unsigned char)*text;if(ch<32||ch>126)ch=63;unsigned adv=inter_advance[ch-32];
-  if(n>=98||width+adv>maxw){line[n]=0;title(h,x,y,line);y+=23;n=width=0;}
-  line[n++]=(char)ch;width+=adv;
- }if(n&&y+21<maxy){line[n]=0;title(h,x,y,line);}
+ char line[128];
+ while(*text&&y+21<maxy){
+  if(*text=='\n'){text++;y+=23;continue;}
+  unsigned n=ade_text_fit(text,maxw,sizeof line-1);
+  if(!n)break;
+  unsigned i=0;while(i<n&&text[i]!='\n'){line[i]=text[i];i++;}
+  line[i]=0;title(h,x,y,line);text+=i;if(*text=='\n')text++;y+=23;
+ }
 }
 static char *ui_add(char *p,const char *s){while(*s)*p++=*s++;*p=0;return p;}
 static char *ui_num(char *p,uint64_t v){char b[24];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v&&n<sizeof b);while(n)*p++=b[--n];*p=0;return p;}
@@ -513,7 +511,7 @@ static void quick_activate(unsigned i){
  if(i>=6)return;
  if(!i){dim_background=!dim_background;desktop_draw();}else shell_launch(apps[i]);
 }
-static const char *agent_examples[]={"Open files","Check network","Show memory","Open settings","Dim wallpaper","Ask AI"};
+static const char *agent_examples[]={"Mở tệp","Kiểm tra mạng","Kiểm tra RAM","Mở cài đặt","Làm tối hình nền","Hỏi AI"};
 static AdeShellRect agent_button(AdeShellRect r,unsigned i){
  int w=(r.w-48)/3;
  return (AdeShellRect){r.x+16+(int)(i%3)*(w+8),r.y+108+(int)(i/3)*44,w,38};
@@ -537,6 +535,7 @@ static int agent_dispatch(AdeAgentAction action,void *ctx){
   unsigned n=user_agent.length;const char*input=user_agent.input;
   if(n==6&&input[0]=='a'&&input[1]=='s'&&input[2]=='k'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
   if(n==6&&input[0]=='h'&&input[1]=='o'&&input[2]=='i'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
+  if(n==sizeof("Hỏi AI")-1){const char *p=input,*q="Hỏi AI";while(*p&&*p==*q){p++;q++;}if(!*p&&!*q)n=0;}
   for(unsigned i=0;i<n;i++)chat_prompt[i]=input[i];
   chat_len=n;chat_prompt[n]=0;shell_launch(0);return 1;
  }
@@ -550,22 +549,22 @@ static void agent_submit(void){
 }
 static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
  panel(h,r.x,r.y,r.w,r.h,ADE_PRIMARY,ADE_PANEL);
- title(h,r.x+18,r.y+12,"AICore Assistant");
- title(h,r.x+18,r.y+36,"Local assistant - no cloud fallback");
+ title(h,r.x+18,r.y+12,"Trợ lý AICore");
+ title_clipped(h,r.x+18,r.y+36,r.w-36,"AI cục bộ - không tự chuyển cloud");
  rounded(h,r.x+16,r.y+62,r.w-32,38,ADE_RADIUS_CONTROL,ADE_ELEVATED);
- title_clipped(h,r.x+26,r.y+70,r.w-52,user_agent.length?user_agent.input:"Try: open files");
+ title_clipped(h,r.x+26,r.y+70,r.w-52,user_agent.length?user_agent.input:"Thử: Mở tệp");
  for(unsigned i=0;i<6;i++){AdeShellRect q=agent_button(r,i);panel(h,q.x,q.y,q.w,q.h,ADE_BORDER,ADE_ELEVATED);title_clipped(h,q.x+10,q.y+8,q.w-20,agent_examples[i]);}
  panel(h,r.x+16,r.y+200,r.w-32,70,ADE_BORDER,ADE_SURFACE);
  title(h,r.x+26,r.y+208,user_agent.pending==ADE_AGENT_NONE?(last_agent_status?ade_broker_status(last_agent_status):"Preview your request with Enter"):ade_agent_label(user_agent.pending));
  title_clipped(h,r.x+26,r.y+235,r.w-52,user_agent.pending==ADE_AGENT_UNSUPPORTED?"Try a suggested action or ask AI explicitly.":user_agent.pending==ADE_AGENT_NONE?"Local actions only. Nothing runs without approval.":!(user_broker.allowed&ade_broker_scope(user_agent.pending))?"Blocked by AI Privacy permissions":"Confirm with Enter or click Apply");
- panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title(h,r.x+28,r.y+285,user_agent.pending?"Apply":"Preview");
- panel(h,r.x+158,r.y+278,110,36,ADE_BORDER,ADE_ELEVATED);title(h,r.x+170,r.y+285,"Clear");
- title(h,r.x+18,r.y+324,"Recent approved actions (this session)");
+ panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title(h,r.x+28,r.y+285,user_agent.pending?"Xác nhận":"Xem trước");
+ panel(h,r.x+158,r.y+278,110,36,ADE_BORDER,ADE_ELEVATED);title(h,r.x+170,r.y+285,"Xóa");
+ title_clipped(h,r.x+18,r.y+324,r.w-36,"Thao tác đã duyệt trong phiên");
  if(user_agent.history_count){
   unsigned half=(r.w-44)/2;
   title_clipped(h,r.x+18,r.y+348,half,ade_agent_label(user_agent.history[0]));
   if(user_agent.history_count>1)title_clipped(h,r.x+24+half,r.y+348,half,ade_agent_label(user_agent.history[1]));
- }else title(h,r.x+18,r.y+348,"No actions yet");
+ }else title(h,r.x+18,r.y+348,"Chưa có thao tác");
  title_clipped(h,r.x+18,r.y+373,r.w-36,agent_telex?"Telex ON   Tab: English   Esc: close":"English / Viet   Tab: Telex   Esc: close");
 }
 static int agent_pointer(AdeShellRect r,int px,int py){
@@ -865,7 +864,7 @@ int gop_key(char c){
  if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%5;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}
  if(c==27){screen=0;desktop_draw();return 1;}
  if(screen==1){
-  if(c==8){if(chat_len){chat_prompt[--chat_len]=0;chat_update(1);}return 1;}
+  if(c==8){if(chat_len){do{chat_len--;}while(chat_len&&((unsigned char)chat_prompt[chat_len]&0xc0)==0x80);chat_prompt[chat_len]=0;chat_update(1);}return 1;}
   if(c=='\n'||c=='\r'){
    if(chat_len){chat_has_usage=0;unsigned i=0;while(i<chat_len){chat_last[i]=chat_prompt[i];i++;}chat_last[i]=0;chat_len=0;chat_prompt[0]=0;
     if(!rest_chat_ready()){const char*m="No compatible chat model loaded.";i=0;while((chat_answer[i]=m[i]))i++;}

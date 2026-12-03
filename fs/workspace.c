@@ -19,7 +19,22 @@ static int name_ok(const char*s){
 }
 static unsigned lower(unsigned c){return c>='A'&&c<='Z'?c+32:c;}
 static int name_equal(const char*a,const char*b){while(*a&&*b&&lower((unsigned char)*a)==lower((unsigned char)*b)){a++;b++;}return !*a&&!*b;}
-static int text_ok(const char*s,unsigned n){if(n>=WS_TEXT||(!s&&n))return 0;for(unsigned i=0;i<n;i++){unsigned c=(unsigned char)s[i];if(c!='\n'&&(c<32||c>126))return 0;}return 1;}
+/* Validate complete UTF-8 scalars; reject controls and malformed encodings. */
+static int text_ok(const char*s,unsigned n){
+ if(n>=WS_TEXT||(!s&&n))return 0;
+ for(unsigned i=0;i<n;){
+  unsigned c=(unsigned char)s[i++],v,k,min;
+  if(c<128){if(c!='\n'&&(c<32||c==127))return 0;continue;}
+  if(c>=0xc2&&c<=0xdf){v=c&31;k=1;min=0x80;}
+  else if(c>=0xe0&&c<=0xef){v=c&15;k=2;min=0x800;}
+  else if(c>=0xf0&&c<=0xf4){v=c&7;k=3;min=0x10000;}
+  else return 0;
+  if(k>n-i)return 0;
+  while(k--){c=(unsigned char)s[i++];if((c&0xc0)!=0x80)return 0;v=(v<<6)|(c&63);}
+  if(v<min||v>0x10ffff||(v>=0xd800&&v<=0xdfff)||(v>=0x80&&v<=0x9f))return 0;
+ }
+ return 1;
+}
 static int records_ok(const WsRecord*r){
  for(unsigned i=0;i<WS_FILES;i++){
   if(r[i].state>2)return 0;

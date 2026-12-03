@@ -53,10 +53,32 @@ static int normalize(const char *s,char out[ADE_AGENT_INPUT_CAP]){
 void ade_agent_reset(AdeAgent *a){if(a){for(unsigned i=0;i<ADE_AGENT_INPUT_CAP;i++)a->input[i]=0;a->length=0;a->pending=ADE_AGENT_NONE;}}
 int ade_agent_edit(AdeAgent *a,int key){
  if(!a)return 0;
- if(key==8){if(!a->length)return 0;a->input[--a->length]=0;}
+ if(key==8){
+  if(!a->length||a->length>=ADE_AGENT_INPUT_CAP)return 0;
+  unsigned end=a->length,start=end-1;
+  while(start&&((unsigned char)a->input[start]&0xc0)==0x80)start--;
+  for(unsigned i=start;i<end;i++)a->input[i]=0;
+  a->length=start;
+ }
  else if(key>=32&&key<=126&&a->length+1<ADE_AGENT_INPUT_CAP){a->input[a->length++]=(char)key;a->input[a->length]=0;}
  else return 0;
  a->pending=ADE_AGENT_NONE;return 1;
+}
+/* Validate the entire insertion before touching input or authorization.
+   This is a text-event boundary, not a raw keyboard byte stream. */
+int ade_agent_insert_utf8(AdeAgent *a,const char *text){
+ if(!a||!text||!*text||a->length>=ADE_AGENT_INPUT_CAP)return 0;
+ const unsigned char *start=(const unsigned char *)text,*p=start;
+ while(*p){
+  unsigned c=decode(&p);
+  if(c==0xffffffffu||c<32||(c>=0x7f&&c<=0x9f)||
+     c==0x2028||c==0x2029||(c>=0x202a&&c<=0x202e)||
+     (c>=0x2066&&c<=0x2069))return 0;
+  if((unsigned)(p-start)>=ADE_AGENT_INPUT_CAP-a->length)return 0;
+ }
+ unsigned n=(unsigned)(p-start);
+ for(unsigned i=0;i<n;i++)a->input[a->length+i]=(char)start[i];
+ a->length+=n;a->input[a->length]=0;a->pending=ADE_AGENT_NONE;return 1;
 }
 AdeAgentAction ade_agent_parse(const char *input){
  char norm[ADE_AGENT_INPUT_CAP];

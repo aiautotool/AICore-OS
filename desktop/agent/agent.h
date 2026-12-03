@@ -1,0 +1,22 @@
+#ifndef AICORE_DESKTOP_AGENT_H
+#define AICORE_DESKTOP_AGENT_H
+#define ADE_AGENT_INPUT_CAP 128u
+#define ADE_AGENT_HISTORY_CAP 4u
+typedef enum {
+ ADE_AGENT_NONE=0,ADE_AGENT_FILES,ADE_AGENT_SETTINGS,ADE_AGENT_NETWORK,
+ ADE_AGENT_MEMORY,ADE_AGENT_MODELS,ADE_AGENT_DIM,ADE_AGENT_STANDARD,
+ ADE_AGENT_CHAT,ADE_AGENT_UNSUPPORTED
+} AdeAgentAction;
+typedef struct {
+ char input[ADE_AGENT_INPUT_CAP];unsigned length;
+ AdeAgentAction pending,history[ADE_AGENT_HISTORY_CAP];unsigned history_count;
+} AdeAgent;
+void ade_agent_reset(AdeAgent *a);
+int ade_agent_edit(AdeAgent *a,int key);
+AdeAgentAction ade_agent_parse(const char *input);
+AdeAgentAction ade_agent_preview(AdeAgent *a);
+/* Take only a previously previewed action; edits revoke pending authorization. */
+AdeAgentAction ade_agent_confirm(AdeAgent *a);
+void ade_agent_record(AdeAgent *a,AdeAgentAction action);
+const char *ade_agent_label(AdeAgentAction action);
+#endif

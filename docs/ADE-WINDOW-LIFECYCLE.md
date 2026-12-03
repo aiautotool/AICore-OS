@@ -83,3 +83,18 @@ symbols, clipped text prevents long model/app labels from overwriting controls,
 and memory progress uses exact overflow-safe arithmetic. The compositor shadow
 is drawn outside the layer so alpha blends with the actual underlying scene.
 These are reusable primitives, not a full application widget/event toolkit.
+
+## Consumer AI-first direction
+
+The desktop is now oriented toward everyday users, not an AI Studio or developer
+workbench. AICore Assistant opens from Ctrl+G, G on Home or the second dock icon.
+Its deterministic local intent router supports explicit English and unaccented
+Vietnamese aliases for opening Files, Settings, Network, Model Manager, showing
+memory and setting wallpaper. Every action requires a preview followed by
+confirmation; editing revokes the preview. Session-only history records approved
+routes, not user text. Explicit questions route to existing local AI Chat with a
+prefilled draft; no model output is executed as an OS command. Unknown requests
+are rejected. No arbitrary shell execution, automatic deletion, AI planning,
+Unicode keyboard input, microphone or background agent scheduling is claimed.
+The consumer assistant is a bounded first milestone; future model tool proposals
+must pass the same typed allowlist and consent boundary.

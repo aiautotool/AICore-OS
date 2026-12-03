@@ -1,0 +1,28 @@
+#include "agent.h"
+#include <assert.h>
+#include <stdio.h>
+static void type(AdeAgent*a,const char*s){while(*s)assert(ade_agent_edit(a,*s++));}
+int main(void){
+ AdeAgent a={0};assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);
+ assert(ade_agent_parse("  OPEN  Files  ")==ADE_AGENT_FILES);
+ assert(ade_agent_parse("mo cai dat")==ADE_AGENT_SETTINGS);
+ assert(ade_agent_parse("kiem tra ram")==ADE_AGENT_MEMORY);
+ assert(ade_agent_parse("open files and delete files")==ADE_AGENT_UNSUPPORTED);
+ assert(ade_agent_parse("open files; rm -rf /")==ADE_AGENT_UNSUPPORTED);
+ assert(ade_agent_parse("do not open files")==ADE_AGENT_UNSUPPORTED);
+ assert(ade_agent_parse("shutdown")==ADE_AGENT_UNSUPPORTED);
+ assert(ade_agent_parse("ask ai what is a file")==ADE_AGENT_CHAT);
+ assert(ade_agent_parse("how do I open files")==ADE_AGENT_CHAT);
+ type(&a,"open files");assert(ade_agent_preview(&a)==ADE_AGENT_FILES);
+ assert(ade_agent_edit(&a,'x'));assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);
+ assert(ade_agent_edit(&a,8));assert(ade_agent_preview(&a)==ADE_AGENT_FILES);
+ assert(ade_agent_confirm(&a)==ADE_AGENT_FILES&&ade_agent_confirm(&a)==ADE_AGENT_NONE);
+ ade_agent_record(&a,ADE_AGENT_FILES);ade_agent_reset(&a);assert(a.history_count==1);
+ for(unsigned i=0;i<9;i++)ade_agent_record(&a,ADE_AGENT_MEMORY);
+ assert(a.history_count==4&&a.history[0]==ADE_AGENT_MEMORY);
+ type(&a,"shutdown");assert(ade_agent_preview(&a)==ADE_AGENT_UNSUPPORTED);
+ assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);
+ ade_agent_reset(&a);for(unsigned i=0;i<ADE_AGENT_INPUT_CAP-1;i++)assert(ade_agent_edit(&a,'a'));
+ assert(!ade_agent_edit(&a,'b')&&a.input[ADE_AGENT_INPUT_CAP-1]==0);
+ puts("PASS bounded agent input, safe intent allowlist, preview, confirmation, cancellation and history");
+}

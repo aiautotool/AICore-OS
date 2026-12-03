@@ -136,6 +136,16 @@ with tempfile.TemporaryDirectory() as td:
     assert (qw,qh)==(mw,mh) and pixel(quick,5,qh-8)!=pixel(dimmed,5,qh-8),'quick settings did not change wallpaper'
     hmp('sendkey ret');hmp('sendkey esc')
     print('PASS Quick Settings keyboard activation changes real wallpaper')
+    hmp('sendkey ctrl-g');time.sleep(1)
+    assistant=(ROOT/'build/uefi-gui-assistant.ppm').resolve();hmp('screendump '+str(assistant))
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1)
+    preview=(ROOT/'build/uefi-gui-assistant-preview.ppm').resolve();hmp('screendump '+str(preview))
+    assert assistant.read_bytes()!=preview.read_bytes(),'assistant preview did not change'
+    hmp('sendkey ret');time.sleep(2)
+    opened=(ROOT/'build/uefi-gui-assistant-files.ppm').resolve();hmp('screendump '+str(opened))
+    aw,ah,ap=ppm(opened);assert (aw,ah)==(dw,dh) and ap[54*aw*3:]==dp[54*dw*3:],'assistant did not open Files after confirmation'
+    print('PASS assistant typed request, preview, confirmation and Files route parity')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

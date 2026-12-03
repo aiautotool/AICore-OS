@@ -1,5 +1,6 @@
 #include "uefi_boot.h"
 #include "../../graphics/renderer/surface.h"
+#include "../../graphics/renderer/compositor.h"
 #include "../../desktop/window_manager/window.h"
 #include "../../desktop/shell/shell.h"
 #include "../../desktop/theme/theme.h"
@@ -21,7 +22,13 @@ static int launcher_open, search_open, quick_open;
 static AdeSearch app_search;
 static unsigned quick_selected;
 static AdeWindows desktop_windows={.dragging=-1};
-static int damage_active,damage_x0,damage_y0,damage_x1,damage_y1;
+static GraphicsDamage desktop_damage;
+static int damage_active;
+/* A bounded pool of retained, kernel-owned window backing stores. */
+#define ADE_LAYER_BUDGET (8u*1024u*1024u)
+typedef struct {uint32_t *pixels;size_t bytes;} WindowLayer;
+static WindowLayer window_layers[3];
+static size_t layer_bytes;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
 int gop_chat_cancelled(void){return chat_cancel;}
@@ -40,7 +47,8 @@ static void cursor_restore(const UefiBoot*h);static void cursor_draw(const UefiB
 static unsigned input_epoch;unsigned gop_input_epoch(void){return input_epoch;}
 static int valid(const UefiBoot*h){return h&&h->fb&&h->width>=320&&h->height>=200&&h->stride>=h->width&&h->stride<=16384&&h->height<=16384&&h->pixel_format<=1&&(uint64_t)h->stride*h->height*4<=h->fb_bytes;}
 static uint32_t rgb(const UefiBoot*h,uint32_t c){return h->pixel_format==0?((c&255)<<16)|(c&0xff00)|((c>>16)&255):c;}
-static void rect(const UefiBoot*h,unsigned x0,unsigned y0,unsigned w,unsigned ht,uint32_t color){GraphicsSurface surface={(volatile uint32_t*)(uintptr_t)h->fb,(size_t)h->fb_bytes,h->width,h->height,h->stride,h->pixel_format};graphics_fill_rect(&surface,x0,y0,w,ht,color);}
+static GraphicsSurface gop_surface(const UefiBoot*h){return (GraphicsSurface){(volatile uint32_t*)(uintptr_t)h->fb,(size_t)h->fb_bytes,h->width,h->height,h->stride,h->pixel_format};}
+static void rect(const UefiBoot*h,unsigned x0,unsigned y0,unsigned w,unsigned ht,uint32_t color){GraphicsSurface surface=gop_surface(h);graphics_fill_rect(&surface,x0,y0,w,ht,color);}
 
 static void clear(const UefiBoot*h){volatile uint32_t*f=(void*)h->fb;for(unsigned r=0;r<h->height;r++)for(unsigned c=0;c<h->width;c++)f[(uint64_t)r*h->stride+c]=0x101010;x=y=0;}
 static unsigned glyph(char c,unsigned r){if(c>='a'&&c<='z')c-=32;if(c>='A'&&c<='Z')return font[c-'A'][r];if(c>='0'&&c<='9')return font[c-'0'+26][r];if(c==' ')return 0;if(c=='.')return r==6?4:0;if(c==':')return r==2||r==5?4:0;if(c=='-')return r==3?14:0;if(c=='/')return 1u<<(r<5?r:4);if(c=='>')return r<4?1u<<r:1u<<(6-r);return r==0||r==6?14:17;}
@@ -349,13 +357,9 @@ void gop_status_poll(void){
 }
 /* Transitional overlapping windows use live kernel data. They are only drawn
    on Home; existing applications retain their full-page interfaces. */
-static void desktop_window_draw(const UefiBoot *h){
- int active=-1;
- for(unsigned i=0;i<desktop_windows.count;i++)if(desktop_windows.windows[i].visible)active=(int)i;
- for(unsigned i=0;i<desktop_windows.count;i++){
-  const AdeWindow *w=&desktop_windows.windows[i];if(!w->visible)continue;
-  unsigned x=(unsigned)w->x,y=(unsigned)w->y,ww=(unsigned)w->w,hh=(unsigned)w->h;
-  panel(h,x,y,ww,hh,(int)i==active?ADE_PRIMARY:ADE_BORDER,ADE_PANEL);
+static void window_content(const UefiBoot*h,const AdeWindow*w,unsigned x,unsigned y,int active){
+ unsigned ww=(unsigned)w->w,hh=(unsigned)w->h;
+  panel(h,x,y,ww,hh,active?ADE_PRIMARY:ADE_BORDER,ADE_PANEL);
   rect(h,x+1,y+34,ww-2,1,ADE_BORDER);title(h,x+12,y+8,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
   if(ww>=160){title(h,x+ww-93,y+8,"-");title(h,x+ww-59,y+8,w->maximized?"R":"+");}
   title(h,x+ww-25,y+8,"X");
@@ -367,6 +371,48 @@ static void desktop_window_draw(const UefiBoot *h){
    title(h,x+16,y+80,rest_chat_ready()?"Chat ready":"Chat unavailable");
    title(h,x+16,y+108,"Open Model Manager to manage");}
   else {title(h,x+16,y+52,"Welcome to AICore OS");title(h,x+16,y+82,"Open AI Chat to start a native conversation.");title(h,x+16,y+130,rest_chat_ready()?"Model ready for chat":"No model loaded");title(h,x+16,y+184,"S: System   M: Model   W: Welcome");}
+}
+static int layer_release(WindowLayer *l){
+ if(!l->pixels)return 1;
+ if(!kfree(l->pixels))return 0;
+ layer_bytes-=l->bytes;*l=(WindowLayer){0};return 1;
+}
+static void layer_collect(void){
+ for(unsigned id=1;id<=3;id++){
+  int live=0;for(unsigned i=0;i<desktop_windows.count;i++){const AdeWindow*w=&desktop_windows.windows[i];if(w->id==id&&(w->visible||w->minimized)){live=1;break;}}
+  if(!live)layer_release(&window_layers[id-1]);
+ }
+}
+static int layer_prepare(const UefiBoot*h,const AdeWindow*w,UefiBoot*out){
+ if(!kernel_heap_ready()||w->id<1||w->id>3||w->w<=0||w->h<=0)return 0;
+ uint64_t need=(uint64_t)(unsigned)w->w*(unsigned)w->h*4;
+ if(need>ADE_LAYER_BUDGET)return 0;
+ WindowLayer*l=&window_layers[w->id-1];size_t bytes=(size_t)((need+4095u)&~4095ULL);
+ if(l->bytes<bytes){
+  /* Do not evict a working surface until the budget check succeeds. */
+  if(bytes>ADE_LAYER_BUDGET-(layer_bytes-l->bytes))return 0;
+  if(!layer_release(l))return 0;
+  l->pixels=kmalloc(bytes);if(!l->pixels)return 0;
+  l->bytes=bytes;layer_bytes+=bytes;
+ }
+ *out=*h;out->fb=(uintptr_t)l->pixels;out->fb_bytes=l->bytes;
+ out->width=(unsigned)w->w;out->height=(unsigned)w->h;out->stride=out->width;return 1;
+}
+static void desktop_window_draw(const UefiBoot *h){
+ layer_collect();
+ int active=-1;
+ for(unsigned i=0;i<desktop_windows.count;i++)if(desktop_windows.windows[i].visible)active=(int)i;
+ for(unsigned i=0;i<desktop_windows.count;i++){
+  const AdeWindow*w=&desktop_windows.windows[i];if(!w->visible)continue;
+  unsigned x=(unsigned)w->x,y=(unsigned)w->y,ww=(unsigned)w->w,hh=(unsigned)w->h;
+  UefiBoot local;
+  if(layer_prepare(h,w,&local)){
+   rect(&local,0,0,ww,hh,ADE_PANEL);
+   window_content(&local,w,0,0,(int)i==active);
+   rounded(h,x+3,y+6,ww,hh,16,0x050a19);
+   GraphicsSurface dst=gop_surface(h),src=gop_surface(&local);
+   graphics_composite(&dst,&src,w->x,w->y,246,ADE_RADIUS_PANEL);
+  }else window_content(h,w,x,y,(int)i==active);
  }
 }
 static void desktop_window_open(unsigned id){
@@ -624,12 +670,10 @@ static void desktop_draw(void){
 
  rect(h,0,ht-28,w,28,0x050c1b);title(h,12,ht-22,"UEFI NATIVE  X86 64");if(w>800)title(h,w-590,ht-22,"S: SYSTEM   M: MODEL   T: TERMINAL   ESC: HOME");
 present:
- if(buffered){volatile uint32_t*dst=(void*)display->fb;
-  unsigned x0=damage_active?(unsigned)damage_x0:0,y0=damage_active?(unsigned)damage_y0:0;
-  unsigned x1=damage_active?(unsigned)damage_x1:w,y1=damage_active?(unsigned)damage_y1:ht;
-  if(x1>w)x1=w;
-  if(y1>ht)y1=ht;
-  for(unsigned row=y0;row<y1;row++)for(unsigned col=x0;col<x1;col++)dst[(uint64_t)row*display->stride+col]=frame_buffer[(size_t)row*w+col];
+ if(buffered){
+  GraphicsSurface dst=gop_surface(display),src=gop_surface(h);
+  if(!damage_active){graphics_damage_init(&desktop_damage,w,ht);graphics_damage_full(&desktop_damage);}
+  graphics_present(&dst,&src,&desktop_damage);
  }
  damage_active=0;
 }
@@ -751,21 +795,16 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   int shelf_before=desktop_has_minimized();
   int handled=ade_window_pointer(&desktop_windows,mouse_x,mouse_y,(buttons&1)!=0,(buttons&1)&&!(mouse_buttons&1),(int)h->width,(int)h->height);
   if(handled){
-   if(found){damage_active=1;damage_x0=before.x;damage_y0=before.y;damage_x1=before.x+before.w+4;damage_y1=before.y+before.h+7;
-    for(unsigned i=0;i<desktop_windows.count;i++){AdeWindow q=desktop_windows.windows[i];if((int)q.id==target&&q.visible){if(q.x<damage_x0)damage_x0=q.x;if(q.y<damage_y0)damage_y0=q.y;if(q.x+q.w+4>damage_x1)damage_x1=q.x+q.w+4;if(q.y+q.h+7>damage_y1)damage_y1=q.y+q.h+7;}}
+   if(found){
+    damage_active=1;graphics_damage_init(&desktop_damage,h->width,h->height);
+    graphics_damage_add(&desktop_damage,(GraphicsRect){before.x,before.y,before.w+4,before.h+7});
+    for(unsigned i=0;i<desktop_windows.count;i++){AdeWindow q=desktop_windows.windows[i];if((int)q.id==target&&q.visible)graphics_damage_add(&desktop_damage,(GraphicsRect){q.x,q.y,q.w+4,q.h+7});}
     AdeWindow new_active={0};
     for(unsigned i=desktop_windows.count;i>0;i--)if(desktop_windows.windows[i-1].visible){new_active=desktop_windows.windows[i-1];break;}
     if(old_active.id!=new_active.id){
      AdeWindow focus[2]={old_active,new_active};
-     for(unsigned i=0;i<2;i++){AdeWindow q=focus[i];if(!q.visible)continue;
-      if(q.x<damage_x0)damage_x0=q.x;
-      if(q.y<damage_y0)damage_y0=q.y;
-      if(q.x+q.w+4>damage_x1)damage_x1=q.x+q.w+4;
-      if(q.y+q.h+7>damage_y1)damage_y1=q.y+q.h+7;
-     }
+     for(unsigned i=0;i<2;i++){AdeWindow q=focus[i];if(q.visible)graphics_damage_add(&desktop_damage,(GraphicsRect){q.x,q.y,q.w+4,q.h+7});}
     }
-    if(damage_x0<0)damage_x0=0;
-    if(damage_y0<0)damage_y0=0;
    }
    /* Minimize can change the overlay outside the window damage rectangle. */
    if(shelf_before!=desktop_has_minimized()||(target>0&&ade_window_is_minimized(&desktop_windows,(unsigned)target)))damage_active=0;

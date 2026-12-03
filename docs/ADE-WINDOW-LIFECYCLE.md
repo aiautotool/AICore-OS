@@ -55,3 +55,22 @@ search navigation are wired into hosted CI. Full visual acceptance is separate.
 Quick Settings also opens with Q on Home, supports arrow/Tab selection and
 Enter, and has a QEMU wallpaper-toggle assertion. Search routing is compared
 against the existing direct Files shortcut below the volatile status bar.
+
+## Native graphics milestone: retained window layers and presentation
+
+The CPU compositor introduces clipped constant-opacity source-over blending,
+rounded-corner coverage and a bounded damage rectangle set with merging and
+full-screen fallback. GOP uses it for the three Home information windows:
+each has a retained kernel-owned backing store and local drawing coordinates.
+The backing stores are capped at 8 MiB total within the 32 MiB kernel heap;
+closed windows release their store, minimized windows retain it, and allocation
+failure falls back to the previous direct renderer. Alpha applies to the whole
+window, not independently to text or individual widgets. This is not blur.
+
+Framebuffer presentation now copies disjoint damage rectangles rather than one
+bounding union, preserving the existing focus and shelf invalidation rules.
+Scene generation still redraws the full desktop and visible window content;
+no partial scene rendering, per-process surfaces, GPU acceleration, frame rate
+or complete 2560x1440 buffering is claimed. The existing full-screen buffer
+limit and fallback remain. Host tests cover bounds, format conversion, blend,
+mask, damage merge and overflow; the hosted UEFI acceptance remains required.

@@ -209,3 +209,7 @@ called after exit. This is a boot-time snapshot, not a live mounted VFS, and
 only the boot volume root is covered. No document contents, recursive
 traversal, rename, writes, deletion or external egress are enabled. Tests
 cover malformed metadata, bounds, search and QEMU framebuffer interaction.
+
+## Checkpoint: native FAT directory foundation
+
+Separate FAT32 volume geometry from model lookup. A bounded read-only directory visitor enumerates short names and metadata from actual block devices, independent of MODEL.RAM. Directory chains are checked before enumeration, with a 1024-cluster budget. No long-name resolution, path authorization, mount discovery, UEFI USB runtime driver or desktop integration is claimed. Existing model load and write behavior remains separate. The storage regression checks root enumeration and invalid directory handles.

@@ -223,3 +223,18 @@ this regression. Extend the disposable disk test to mount without MODEL.RAM,
 reject a cyclic root directory before visitor dispatch and restore the image
 for the existing model read/write and fragmentation regressions. No new
 filesystem mutation, agent capability or network access is exposed.
+
+## Checkpoint: scoped read-only FAT paths
+
+Add relative short-name stat, listing and bounded reads rooted at a directory
+chosen by trusted code. Reject absolute paths, dot components, alternate
+separators, malformed names and depth beyond eight before disk access.
+Resolve each component by unique directory entry; reject ancestor aliases,
+ambiguous names and non-directory intermediate components. Reads are capped
+at 64 KiB per call and 8192 clusters per validated chain. The synthetic
+nested directory is created only in the disposable host test disk, then
+restored for existing model regressions. No user-facing raw cluster handle,
+write API, automatic document ingestion or cloud egress is added.
+This is a trusted-caller namespace restriction, not a filesystem sandbox:
+malicious FAT cross-links and media changes require further validation,
+Unicode LFN, mount management and broker authorization remain outstanding.

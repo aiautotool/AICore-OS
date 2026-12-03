@@ -15,6 +15,15 @@ typedef struct {char name[13];uint32_t cluster,bytes;unsigned directory;} FatEnt
 typedef int (*FatVisitor)(void*,const FatEntry*);
 int fat_mount(FatVolume*,BlockDevice,uint64_t,uint64_t);
 int fat_list(const FatVolume*,uint32_t,FatVisitor,void*);
+/* Trusted callers choose the directory scope; never accept a raw cluster
+ * from a model or external request. Relative short names only.
+ * Empty path is valid for listing the scope itself, not for reading. */
+#define FAT_PATH_DEPTH 8u
+#define FAT_READ_LIMIT 65536u
+#define FAT_READ_CHAIN_LIMIT 8192u
+int fat_list_relative(const FatVolume*,uint32_t scope,const char*,FatVisitor,void*);
+int fat_stat_relative(const FatVolume*,uint32_t scope,const char*,FatEntry*);
+int fat_read_relative(const FatVolume*,uint32_t scope,const char*,uint64_t,void*,size_t);
 int fat_model(FatFile*,BlockDevice,uint64_t,uint64_t);
 int fat_read(const FatFile*,uint64_t,void*,size_t);
 /* Fixed file overwrite only; no FAT allocation or directory modification. */

@@ -51,6 +51,86 @@ int fat_list(const FatVolume*v,uint32_t dir,FatVisitor visit,void*ctx){
  }
  return 1;
 }
+/* Parse the whole relative path before doing any disk I/O. A deliberately
+ * conservative SFN subset avoids alternate separators and ambiguous names. */
+typedef struct {char part[FAT_PATH_DEPTH][13];unsigned count;} FatPath;
+static unsigned upper(unsigned c){return c>='a'&&c<='z'?c-32:c;}
+static int path_parse(const char *s,FatPath *p){
+ if(!s||!p)return 0;
+ p->count=0;
+ while(*s){
+  if(p->count>=FAT_PATH_DEPTH)return 0;
+  char *out=p->part[p->count];unsigned n=0,stem=0,ext=0,dot=0;
+  while(*s&&*s!='/'){
+   unsigned c=upper((unsigned char)*s++);
+   if(c=='.'){if(dot||!stem)return 0;dot=1;}
+   else{
+    if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='~'))return 0;
+    if(dot){if(++ext>3)return 0;}else if(++stem>8)return 0;
+   }
+   out[n++]=(char)c;
+  }
+  if(!stem||(dot&&!ext))return 0;
+  out[n]=0;p->count++;
+  if(*s=='/'){s++;if(!*s)return 0;}
+ }
+ return 1;
+}
+typedef struct {const char *name;FatEntry entry;unsigned matches;} FatLookup;
+static int lookup_visit(void *ctx,const FatEntry *e){
+ FatLookup *q=ctx;const char *a=q->name,*b=e->name;
+ while(*a&&*b&&upper((unsigned char)*a)==upper((unsigned char)*b)){a++;b++;}
+ if(!*a&&!*b){q->entry=*e;q->matches++;}
+ return q->matches<2;
+}
+static int resolve(const FatVolume*v,uint32_t scope,const char *path,FatEntry *out){
+ FatPath p;if(!v||!v->root||!out||!path_parse(path,&p))return 0;
+ const FatFile *f=&v->geometry;
+ uint32_t dir=scope?scope:v->root,ancestors[FAT_PATH_DEPTH+1];unsigned depth=1;
+ if(!valid(f,dir))return 0;
+ ancestors[0]=dir;
+ FatEntry result={.cluster=dir,.directory=1};
+ for(unsigned i=0;i<p.count;i++){
+  FatLookup q={.name=p.part[i]};
+  if(!fat_list(v,dir,lookup_visit,&q)||q.matches!=1)return 0;
+  result=q.entry;
+  if(result.cluster){
+   if(result.cluster==v->root)return 0;
+   for(unsigned j=0;j<depth;j++)if(result.cluster==ancestors[j])return 0;
+  }
+  if(i+1<p.count){
+   if(!result.directory)return 0;
+   dir=result.cluster;ancestors[depth++]=dir;
+  }
+ }
+ *out=result;return 1;
+}
+int fat_stat_relative(const FatVolume*v,uint32_t scope,const char*path,FatEntry*out){
+ return resolve(v,scope,path,out);
+}
+int fat_list_relative(const FatVolume*v,uint32_t scope,const char*path,FatVisitor visit,void*ctx){
+ FatEntry e;if(!visit||!resolve(v,scope,path,&e)||!e.directory)return 0;
+ return fat_list(v,e.cluster,visit,ctx);
+}
+int fat_read_relative(const FatVolume*v,uint32_t scope,const char*path,uint64_t off,void*out,size_t n){
+ FatEntry e;if(n>FAT_READ_LIMIT||(!out&&n)||!resolve(v,scope,path,&e)||e.directory||
+    off>e.bytes||n>e.bytes-off)return 0;
+ if(!e.bytes)return e.cluster==0;
+ FatFile f=v->geometry;f.first=e.cluster;f.bytes=e.bytes;
+ /* Refuse malformed or excessively long chains even for short preview reads. */
+ uint64_t cb=(uint64_t)f.spc*512,remaining=(f.bytes+cb-1)/cb;
+ if(!remaining||remaining>FAT_READ_CHAIN_LIMIT||remaining>f.clusters)return 0;
+ uint32_t c=f.first;
+ while(remaining--){
+  if(!valid(&f,c)||c==v->root||c==scope)return 0;
+  c=next(&f,c);
+ }
+ if(c<0xffffff8)return 0;
+ if(fat_read(&f,off,out,n))return 1;
+ /* Never leave partially read document bytes in the caller's buffer on I/O failure. */
+ unsigned char *b=out;for(size_t i=0;i<n;i++)b[i]=0;
+ return 0;
+}
 int fat_model(FatFile*f,BlockDevice d,uint64_t base,uint64_t size){
  FatVolume v;if(!f||!fat_mount(&v,d,base,size))return 0;
  *f=v.geometry;uint32_t root=v.root;unsigned char b[512];

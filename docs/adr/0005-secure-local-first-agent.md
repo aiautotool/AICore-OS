@@ -148,3 +148,14 @@ The PS/2 key path remains ASCII; Unicode IME, combining-mark normalization,
 font rendering and generalized text widgets are separate acceptance gates.
 Tests cover Vietnamese commands, atomic rejection and byte boundaries. CI
 and framebuffer acceptance must be verified independently.
+
+## Checkpoint: opt-in basic Telex input
+
+Assistant Tab toggles explicit Telex mode; ASCII input is the default. The
+bounded composition engine handles common Vietnamese vowel shapes, tone
+keys and dd in the current word, invalidating pending approval on changes.
+It is a basic IME, not a complete Vietnamese orthographic engine: multi-vowel
+tone placement, repeated-key escapes, normalization of combining sequences,
+visual glyph rendering and IME support in other apps remain follow-up work.
+No new action scope or cloud egress is introduced. Host tests cover common
+commands, byte limits and approval invalidation; verify CI before release.

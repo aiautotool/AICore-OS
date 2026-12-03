@@ -80,6 +80,84 @@ int ade_agent_insert_utf8(AdeAgent *a,const char *text){
  for(unsigned i=0;i<n;i++)a->input[a->length+i]=(char)start[i];
  a->length+=n;a->input[a->length]=0;a->pending=ADE_AGENT_NONE;return 1;
 }
+
+/* Explicit Telex mode: bounded, current-word composition. No automatic execution. */
+static const unsigned short vn_vowels[24][6]={
+ {0x61,0xe1,0xe0,0x1ea3,0xe3,0x1ea1},
+ {0x103,0x1eaf,0x1eb1,0x1eb3,0x1eb5,0x1eb7},
+ {0xe2,0x1ea5,0x1ea7,0x1ea9,0x1eab,0x1ead},
+ {0x65,0xe9,0xe8,0x1ebb,0x1ebd,0x1eb9},
+ {0xea,0x1ebf,0x1ec1,0x1ec3,0x1ec5,0x1ec7},
+ {0x69,0xed,0xec,0x1ec9,0x129,0x1ecb},
+ {0x6f,0xf3,0xf2,0x1ecf,0xf5,0x1ecd},
+ {0xf4,0x1ed1,0x1ed3,0x1ed5,0x1ed7,0x1ed9},
+ {0x1a1,0x1edb,0x1edd,0x1edf,0x1ee1,0x1ee3},
+ {0x75,0xfa,0xf9,0x1ee7,0x169,0x1ee5},
+ {0x1b0,0x1ee9,0x1eeb,0x1eed,0x1eef,0x1ef1},
+ {0x79,0xfd,0x1ef3,0x1ef7,0x1ef9,0x1ef5},
+ {0x41,0xc1,0xc0,0x1ea2,0xc3,0x1ea0},
+ {0x102,0x1eae,0x1eb0,0x1eb2,0x1eb4,0x1eb6},
+ {0xc2,0x1ea4,0x1ea6,0x1ea8,0x1eaa,0x1eac},
+ {0x45,0xc9,0xc8,0x1eba,0x1ebc,0x1eb8},
+ {0xca,0x1ebe,0x1ec0,0x1ec2,0x1ec4,0x1ec6},
+ {0x49,0xcd,0xcc,0x1ec8,0x128,0x1eca},
+ {0x4f,0xd3,0xd2,0x1ece,0xd5,0x1ecc},
+ {0xd4,0x1ed0,0x1ed2,0x1ed4,0x1ed6,0x1ed8},
+ {0x1a0,0x1eda,0x1edc,0x1ede,0x1ee0,0x1ee2},
+ {0x55,0xda,0xd9,0x1ee6,0x168,0x1ee4},
+ {0x1af,0x1ee8,0x1eea,0x1eec,0x1eee,0x1ef0},
+ {0x59,0xdd,0x1ef2,0x1ef6,0x1ef8,0x1ef4}
+};
+static int vowel_index(unsigned c,unsigned *row,unsigned *tone){
+ for(unsigned i=0;i<24;i++)for(unsigned j=0;j<6;j++)if(vn_vowels[i][j]==c){*row=i;*tone=j;return 1;}
+ return 0;
+}
+static unsigned encode_vn(unsigned c,char out[4]){
+ if(c<128){out[0]=(char)c;return 1;}
+ if(c<2048){out[0]=(char)(0xc0|(c>>6));out[1]=(char)(0x80|(c&63));return 2;}
+ out[0]=(char)(0xe0|(c>>12));out[1]=(char)(0x80|((c>>6)&63));out[2]=(char)(0x80|(c&63));return 3;
+}
+static int replace_letter(AdeAgent *a,unsigned start,unsigned end,unsigned c){
+ char bytes[4];unsigned n=encode_vn(c,bytes),tail=a->length-end;
+ if(start+n+tail>=ADE_AGENT_INPUT_CAP)return 0;
+ if(n>end-start){for(unsigned i=tail;i>0;i--)a->input[start+n+i-1]=a->input[end+i-1];}
+ else {for(unsigned i=0;i<tail;i++)a->input[start+n+i]=a->input[end+i];}
+ for(unsigned i=0;i<n;i++)a->input[start+i]=bytes[i];
+ unsigned old=a->length;a->length=start+n+tail;
+ for(unsigned i=a->length;i<=old;i++)a->input[i]=0;
+ a->input[a->length]=0;a->pending=ADE_AGENT_NONE;return 1;
+}
+int ade_agent_telex_edit(AdeAgent *a,int key){
+ if(!a||a->length>=ADE_AGENT_INPUT_CAP)return 0;
+ if(key<32||key>126||!a->length)return ade_agent_edit(a,key);
+ unsigned k=(unsigned)key;if(k>='A'&&k<='Z')k+=32;
+ unsigned tone=k=='s'?1:k=='f'?2:k=='r'?3:k=='x'?4:k=='j'?5:0;
+ unsigned start=0,end=0,row=0,oldtone=0,last=0,laststart=0,lastend=0;
+ int found=0,priority=0;
+ const unsigned char *base=(const unsigned char *)a->input,*p=base;
+ while(*p){
+  unsigned off=(unsigned)(p-base),c=decode(&p),r,t;
+  if(c==0xffffffffu)return 0;
+  unsigned f=fold(c);if(f>='A'&&f<='Z')f+=32;
+  if(f<'a'||f>'z'){found=0;priority=0;}
+  else if(vowel_index(c,&r,&t)){
+   unsigned v=r%12;int shaped=v==1||v==2||v==4||v==7||v==8||v==10;
+   if(!found||shaped||!priority){start=off;end=(unsigned)(p-base);row=r;oldtone=t;found=1;priority=shaped;}
+  }
+  last=c;laststart=off;lastend=(unsigned)(p-base);
+ }
+ if(tone&&found&&oldtone!=tone)return replace_letter(a,start,end,vn_vowels[row][tone]);
+ if(k=='d'&&(last=='d'||last=='D'))return replace_letter(a,laststart,lastend,last=='D'?0x110:0x111);
+ if(found){
+  unsigned v=row%12,upper=row-v,next=v;
+  if(k=='a'&&v==0&&end==a->length)next=2;
+  else if(k=='e'&&v==3&&end==a->length)next=4;
+  else if(k=='o'&&v==6&&end==a->length)next=7;
+  else if(k=='w'){if(v==0)next=1;else if(v==6)next=8;else if(v==9)next=10;}
+  if(next!=v)return replace_letter(a,start,end,vn_vowels[upper+next][oldtone]);
+ }
+ return ade_agent_edit(a,key);
+}
 AdeAgentAction ade_agent_parse(const char *input){
  char norm[ADE_AGENT_INPUT_CAP];
  if(!normalize(input,norm))return ADE_AGENT_NONE;

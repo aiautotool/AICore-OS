@@ -1,7 +1,9 @@
 #include "agent.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 static void type(AdeAgent*a,const char*s){while(*s)assert(ade_agent_edit(a,*s++));}
+static void telex(AdeAgent*a,const char*s){while(*s)assert(ade_agent_telex_edit(a,*s++));}
 int main(void){
  AdeAgent a={0};assert(ade_agent_confirm(&a)==ADE_AGENT_NONE);
  assert(ade_agent_parse("  OPEN  Files  ")==ADE_AGENT_FILES);
@@ -52,5 +54,17 @@ int main(void){
  assert(!ade_agent_insert_utf8(&a,"ệ")&&a.length==ADE_AGENT_INPUT_CAP-3);
  assert(ade_agent_insert_utf8(&a,"é")&&a.length==ADE_AGENT_INPUT_CAP-1);
  assert(!ade_agent_insert_utf8(&a,"x")&&a.input[ADE_AGENT_INPUT_CAP-1]==0);
+ ade_agent_reset(&a);telex(&a,"Mowr teepj");
+ assert(!strcmp(a.input,"Mở tệp")&&ade_agent_preview(&a)==ADE_AGENT_FILES);
+ assert(ade_agent_telex_edit(&a,' ')&&ade_agent_confirm(&a)==ADE_AGENT_NONE);
+ ade_agent_reset(&a);telex(&a,"Mowr caif ddawtj");
+ assert(!strcmp(a.input,"Mở cài đặt")&&ade_agent_preview(&a)==ADE_AGENT_SETTINGS);
+ ade_agent_reset(&a);telex(&a,"HOIR AI");
+ assert(!strcmp(a.input,"HỎI AI")&&ade_agent_preview(&a)==ADE_AGENT_CHAT);
+ ade_agent_reset(&a);telex(&a,"Mowr teepj; shutdown");
+ assert(ade_agent_preview(&a)==ADE_AGENT_UNSUPPORTED);
+ ade_agent_reset(&a);for(unsigned i=0;i<ADE_AGENT_INPUT_CAP-2;i++)assert(ade_agent_edit(&a,'b'));
+ assert(ade_agent_edit(&a,'a'));assert(!ade_agent_telex_edit(&a,'s'));
+ assert(a.length==ADE_AGENT_INPUT_CAP-1&&a.input[a.length]==0);
  puts("PASS bounded agent input, safe intent allowlist, preview, confirmation, cancellation and history");
 }

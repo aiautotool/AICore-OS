@@ -17,6 +17,8 @@ int ade_agent_edit(AdeAgent *a,int key);
 /* Atomically append validated UTF-8 text; length remains a byte count.
  * Reject malformed, control or oversized input without changing the buffer. */
 int ade_agent_insert_utf8(AdeAgent *a,const char *text);
+/* Opt-in basic Telex composition, with ASCII mode available to the caller. */
+int ade_agent_telex_edit(AdeAgent *a,int key);
 AdeAgentAction ade_agent_parse(const char *input);
 AdeAgentAction ade_agent_preview(AdeAgent *a);
 /* Take only a previously previewed action; edits revoke pending authorization. */

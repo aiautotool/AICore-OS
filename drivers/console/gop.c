@@ -23,6 +23,7 @@ static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
 static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
+static int agent_telex;
 static AdeBroker user_broker;
 static AdeBrokerStatus last_agent_status;
 static int agent_session_initialized;
@@ -565,7 +566,7 @@ static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
   title_clipped(h,r.x+18,r.y+348,half,ade_agent_label(user_agent.history[0]));
   if(user_agent.history_count>1)title_clipped(h,r.x+24+half,r.y+348,half,ade_agent_label(user_agent.history[1]));
  }else title(h,r.x+18,r.y+348,"No actions yet");
- title(h,r.x+18,r.y+373,"English / unaccented Vietnamese   Esc: close");
+ title_clipped(h,r.x+18,r.y+373,r.w-36,agent_telex?"Telex ON   Tab: English   Esc: close":"English / Viet   Tab: Telex   Esc: close");
 }
 static int agent_pointer(AdeShellRect r,int px,int py){
  for(unsigned i=0;i<6;i++)if(ade_shell_contains(agent_button(r,i),px,py)){agent_request(agent_examples[i]);return 1;}
@@ -607,7 +608,8 @@ static int shell_key(char c){
   if(c==27){shell_close();desktop_draw();}
   else if(c==11){shell_toggle(2);desktop_draw();}
   else if(c==10||c==13)agent_submit();
-  else if(ade_agent_edit(&user_agent,(unsigned char)c))desktop_draw();
+  else if(c==9){agent_telex=!agent_telex;user_agent.pending=ADE_AGENT_NONE;desktop_draw();}
+  else if(agent_telex?ade_agent_telex_edit(&user_agent,(unsigned char)c):ade_agent_edit(&user_agent,(unsigned char)c))desktop_draw();
   return 1;
  }
  if(c==11){if(ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w){screen=0;shell_toggle(2);desktop_draw();}return 1;}

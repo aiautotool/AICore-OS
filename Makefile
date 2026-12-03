@@ -208,7 +208,7 @@ platform-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/platform_test.c drivers/firmware/discovery.c fs/vfs.c net/ethernet.c -o build/platform-test
 	./build/platform-test
 
-.PHONY: platform-linux-test linux-target platform-native-compile dual-platform-test task-engine-test
+.PHONY: platform-linux-test linux-target platform-native-compile dual-platform-test task-engine-test agent-engine-test
 platform-linux-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iplatform tests/platform_abstraction_test.c platform/linux.c -o build/platform-linux-test
 	./build/platform-linux-test
@@ -226,6 +226,10 @@ dual-platform-test: platform-linux-test platform-native-compile
 task-engine-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/task_engine_test.c desktop/agent/task_engine.c -o build/task-engine-test
 	./build/task-engine-test
+
+agent-engine-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/agent_engine_integration_test.c desktop/agent/engine.c -o build/agent-engine-test
+	./build/agent-engine-test
 
 NATIVE_CC ?= $(CC)
 NATIVE_CFLAGS ?= -ffreestanding -m64 -mno-red-zone

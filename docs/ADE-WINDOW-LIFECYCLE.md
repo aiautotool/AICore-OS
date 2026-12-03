@@ -74,3 +74,12 @@ no partial scene rendering, per-process surfaces, GPU acceleration, frame rate
 or complete 2560x1440 buffering is claimed. The existing full-screen buffer
 limit and fallback remain. Host tests cover bounds, format conversion, blend,
 mask, damage merge and overflow; the hosted UEFI acceptance remains required.
+
+## Shared widget primitives
+
+The titlebar renderer and window manager use the same button geometry and hit
+test. Native vector minimize, maximize/restore and close glyphs replace ASCII
+symbols, clipped text prevents long model/app labels from overwriting controls,
+and memory progress uses exact overflow-safe arithmetic. The compositor shadow
+is drawn outside the layer so alpha blends with the actual underlying scene.
+These are reusable primitives, not a full application widget/event toolkit.

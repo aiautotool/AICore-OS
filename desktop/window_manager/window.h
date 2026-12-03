@@ -2,8 +2,7 @@
 #define AICORE_DESKTOP_WINDOW_H
 #include <stdint.h>
 #define ADE_WINDOW_LIMIT 4
-#define ADE_TITLE_HEIGHT 34
-#define ADE_CONTROL_WIDTH 34
+#include "../ui/widgets.h"
 #define ADE_RESIZE_GRIP 14
 /* Coordinates are logical framebuffer pixels. Window state owns no surface.
  * A minimized window retains its slot and geometry; a closed one is recyclable. */

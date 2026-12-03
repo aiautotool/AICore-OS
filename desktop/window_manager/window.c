@@ -61,10 +61,11 @@ int ade_window_pointer(AdeWindows *wm,int x,int y,int down,int pressed,int width
  if(!wm)return 0;
  if(!down){wm->dragging=-1;wm->resizing=0;return 0;}
  if(pressed){wm->dragging=-1;wm->resizing=0;int i=ade_window_hit(wm,x,y);if(i<0)return 0;unsigned id=wm->windows[i].id;ade_window_raise(wm,id);AdeWindow *w=&wm->windows[wm->count-1];
-  if((int64_t)y-w->y<ADE_TITLE_HEIGHT){int64_t right=(int64_t)w->x+w->w-x;
-   if(right<=ADE_CONTROL_WIDTH){ade_window_close(wm,id);return 1;}
-   if(w->w>=160&&right<=2*ADE_CONTROL_WIDTH){ade_window_toggle_maximize(wm,id,width,height);return 1;}
-   if(w->w>=160&&right<=3*ADE_CONTROL_WIDTH){ade_window_minimize(wm,id);return 1;}
+  if((int64_t)y-w->y<ADE_TITLE_HEIGHT){
+   AdeControl control=ade_control_hit(w->w,x-w->x,y-w->y);
+   if(control==ADE_CONTROL_CLOSE){ade_window_close(wm,id);return 1;}
+   if(control==ADE_CONTROL_MAXIMIZE){ade_window_toggle_maximize(wm,id,width,height);return 1;}
+   if(control==ADE_CONTROL_MINIMIZE){ade_window_minimize(wm,id);return 1;}
    if(!w->maximized){wm->dragging=(int)id;wm->dx=x-w->x;wm->dy=y-w->y;}
   }else if(!w->maximized&&(int64_t)w->x+w->w-x<=ADE_RESIZE_GRIP&&(int64_t)w->y+w->h-y<=ADE_RESIZE_GRIP){
    wm->dragging=(int)id;wm->resizing=1;

@@ -65,6 +65,22 @@ static void text_scaled(const UefiBoot*h,unsigned x0,unsigned y0,const char*s,un
  }
 }
 static void title(const UefiBoot*h,unsigned x0,unsigned y0,const char*s){text_scaled(h,x0,y0,s,1);}
+/* Inter glyphs have a 16-pixel raster even when their advance is narrower. */
+static void title_clipped(const UefiBoot*h,unsigned x,unsigned y,unsigned width,const char*s){
+ if(width<16)return;
+ char buf[96];unsigned n=0,used=0;
+ while(s[n]&&n<sizeof buf-1){
+  unsigned ch=(unsigned char)s[n];if(ch<32||ch>126)ch=63;
+  if(used+16>width)break;
+  buf[n++]=(char)ch;used+=inter_advance[ch-32];
+ }
+ if(s[n]){
+  unsigned dots=2*inter_advance['.'-32]+16;
+  while(n&&((used+dots>width)||n>sizeof buf-4)){unsigned ch=(unsigned char)buf[--n];used-=inter_advance[ch-32];}
+  if(used+dots<=width&&n<=sizeof buf-4){buf[n++]='.';buf[n++]='.';buf[n++]='.';}
+ }
+ buf[n]=0;title(h,x,y,buf);
+}
 static void console_put(char c){const UefiBoot*h=uefi_boot;if(!valid(h)||desktop)return;if(!started){clear(h);rect(h,0,0,h->width,40,0x17365b);title(h,12,12,"AICore OS Terminal - type exit to return to desktop");y=48;started=1;}if(c=='\r')return;if(c=='\n'||x+12>h->width){x=0;y+=16;if(y+16>h->height){volatile uint32_t*f=(void*)h->fb;for(unsigned r=top;r+16<h->height;r++)for(unsigned col=0;col<h->width;col++)f[(uint64_t)r*h->stride+col]=f[(uint64_t)(r+16)*h->stride+col];for(unsigned r=h->height-16;r<h->height;r++)for(unsigned col=0;col<h->width;col++)f[(uint64_t)r*h->stride+col]=0x101010;y-=16;}if(c=='\n')return;}if(c=='\b'){if(x>=12)x-=12;return;}volatile uint32_t*f=(void*)h->fb;for(unsigned r=0;r<16;r++)for(unsigned col=0;col<12;col++)f[(uint64_t)(y+r)*h->stride+x+col]=(r<14&&col<10&&(glyph(c,r/2)&(16>>(col/2))))?0xeeeeee:0x101010;x+=12;}
 
 void gop_put(char c){
@@ -175,7 +191,7 @@ static void wrapped(const UefiBoot*h,unsigned x,unsigned y,unsigned maxw,unsigne
 static char *ui_add(char *p,const char *s){while(*s)*p++=*s++;*p=0;return p;}
 static char *ui_num(char *p,uint64_t v){char b[24];unsigned n=0;do{b[n++]=(char)('0'+v%10);v/=10;}while(v&&n<sizeof b);while(n)*p++=b[--n];*p=0;return p;}
 static void progress(const UefiBoot*h,unsigned x,unsigned y,unsigned w,uint64_t used,uint64_t total,uint32_t color){
- rounded(h,x,y,w,8,4,0x273956);if(total){unsigned fill=(unsigned)((used/(total/100+1)));if(fill>100)fill=100;unsigned n=(unsigned)((uint64_t)w*fill/100);if(n)rounded(h,x,y,n,8,4,color);}
+ rounded(h,x,y,w,8,4,ADE_BORDER);unsigned n=ade_progress_width(w,used,total);if(n)rounded(h,x,y,n,8,4,color);
 }
 static void ip_line(const UefiBoot*h,unsigned x,unsigned y,const char*label,const unsigned char ip[4]){
  char buf[64],*p=ui_add(buf,label);for(unsigned i=0;i<4;i++){if(i)p=ui_add(p,".");p=ui_num(p,ip[i]);}title(h,x,y,buf);
@@ -360,14 +376,27 @@ void gop_status_poll(void){
 static void window_content(const UefiBoot*h,const AdeWindow*w,unsigned x,unsigned y,int active){
  unsigned ww=(unsigned)w->w,hh=(unsigned)w->h;
   panel(h,x,y,ww,hh,active?ADE_PRIMARY:ADE_BORDER,ADE_PANEL);
-  rect(h,x+1,y+34,ww-2,1,ADE_BORDER);title(h,x+12,y+8,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
-  if(ww>=160){title(h,x+ww-93,y+8,"-");title(h,x+ww-59,y+8,w->maximized?"R":"+");}
-  title(h,x+ww-25,y+8,"X");
+  rect(h,x+1,y+ADE_TITLE_HEIGHT,ww-2,1,ADE_BORDER);
+  unsigned title_width=ww-(ww>=160?3:1)*ADE_CONTROL_WIDTH-24;
+  title_clipped(h,x+12,y+8,title_width,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
+  for(int i=ADE_CONTROL_CLOSE;i<=ADE_CONTROL_MINIMIZE;i++){
+   int left=ade_control_left((int)ww,(AdeControl)i);if(left<0)continue;
+   unsigned bx=x+(unsigned)left+4;
+   rounded(h,bx,y+5,26,24,6,i==ADE_CONTROL_CLOSE?0x40283c:ADE_ELEVATED);
+   if(i==ADE_CONTROL_CLOSE){stroke(h,bx+9,y+12,bx+17,y+20,2,ADE_TEXT);stroke(h,bx+17,y+12,bx+9,y+20,2,ADE_TEXT);}
+   else if(i==ADE_CONTROL_MINIMIZE)rect(h,bx+8,y+19,10,2,ADE_TEXT);
+   else{
+    rect(h,bx+8,y+11,10,2,ADE_TEXT);rect(h,bx+8,y+19,10,2,ADE_TEXT);
+    rect(h,bx+8,y+13,2,6,ADE_TEXT);rect(h,bx+16,y+13,2,6,ADE_TEXT);
+    if(w->maximized){rect(h,bx+11,y+8,10,2,ADE_MUTED);rect(h,bx+19,y+10,2,7,ADE_MUTED);}
+   }
+  }
   if(!w->maximized){for(unsigned i=0;i<3;i++)rect(h,x+ww-5-3*i,y+hh-4-3*i,2,2+3*i,0x94a3b8);}
   if(w->id==1){PmmStats m=rest_memory_stats();char line[80],*p=ui_add(line,"RAM managed: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,x+16,y+52,line);
    p=ui_add(line,"RAM free: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,x+16,y+80,line);
-   title(h,x+16,y+108,"CPU usage: unavailable");}
-  else if(w->id==2){title(h,x+16,y+52,rest_qwen_context()?rest_model_name():"No model loaded");
+   title(h,x+16,y+108,"CPU usage: unavailable");
+   progress(h,x+16,y+137,ww-32,m.usable>=m.free?m.usable-m.free:0,m.usable,ADE_ACCENT);}
+  else if(w->id==2){title_clipped(h,x+16,y+52,ww-32,rest_qwen_context()?rest_model_name():"No model loaded");
    title(h,x+16,y+80,rest_chat_ready()?"Chat ready":"Chat unavailable");
    title(h,x+16,y+108,"Open Model Manager to manage");}
   else {title(h,x+16,y+52,"Welcome to AICore OS");title(h,x+16,y+82,"Open AI Chat to start a native conversation.");title(h,x+16,y+130,rest_chat_ready()?"Model ready for chat":"No model loaded");title(h,x+16,y+184,"S: System   M: Model   W: Welcome");}
@@ -409,7 +438,9 @@ static void desktop_window_draw(const UefiBoot *h){
   if(layer_prepare(h,w,&local)){
    rect(&local,0,0,ww,hh,ADE_PANEL);
    window_content(&local,w,0,0,(int)i==active);
-   rounded(h,x+3,y+6,ww,hh,16,0x050a19);
+   /* Shadow only outside the layer, so translucent pixels blend with the real scene. */
+   rounded(h,x+ww,y+8,3,hh>8?hh-8:0,1,0x050a19);
+   rounded(h,x+5,y+hh,ww>5?ww-5:0,6,3,0x050a19);
    GraphicsSurface dst=gop_surface(h),src=gop_surface(&local);
    graphics_composite(&dst,&src,w->x,w->y,246,ADE_RADIUS_PANEL);
   }else window_content(h,w,x,y,(int)i==active);
@@ -436,7 +467,7 @@ static void desktop_task_shelf(const UefiBoot *h){
  for(unsigned i=0;i<3;i++)if(ade_window_is_minimized(&desktop_windows,i+1)){
   unsigned bx=x+5+i*138;
   rounded(h,bx,y+3,134,26,7,0x334155);
-  title(h,bx+8,y+6,names[i]);
+  title_clipped(h,bx+8,y+6,118,names[i]);
  }
 }
 static void shell_close(void){launcher_open=search_open=quick_open=0;quick_selected=0;ade_search_reset(&app_search);}
@@ -466,13 +497,13 @@ static void shell_overlay_draw(const UefiBoot*h){
   panel(h,r.x,r.y,r.w,r.h,ADE_PRIMARY,ADE_PANEL);
   title(h,r.x+18,r.y+12,search_open?"Search applications":"Applications");
   rounded(h,r.x+16,r.y+42,r.w-32,38,ADE_RADIUS_CONTROL,ADE_ELEVATED);
-  title(h,r.x+26,r.y+50,app_search.length?app_search.query:search_open?"Type an app or keyword":"Click here or Ctrl+K to search");
+  title_clipped(h,r.x+26,r.y+50,r.w-52,app_search.length?app_search.query:search_open?"Type an app or keyword":"Click here or Ctrl+K to search");
   unsigned out[ADE_APP_COUNT],n=ade_search_results(&app_search,out);
   for(unsigned i=0;i<n;i++){
    AdeShellRect q=ade_shell_card(l,i);const AdeApp *a=&ade_apps[out[i]];
    panel(h,q.x,q.y,q.w,q.h,app_search.selected==i?ADE_PRIMARY:ADE_BORDER,ADE_ELEVATED);
    app_tile(h,q.x+6,q.y+8,a->icon,app_search.selected==i);
-   title(h,q.x+56,q.y+20,a->name);
+   title_clipped(h,q.x+56,q.y+20,q.w-62,a->name);
   }
   if(!n)title(h,r.x+26,r.y+112,"No matching applications");
   title(h,r.x+18,r.y+373,"Up / Down: select   Enter: open   Esc: close");

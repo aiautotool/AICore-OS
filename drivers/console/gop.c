@@ -349,6 +349,7 @@ static void desktop_window_draw(const UefiBoot *h){
   rect(h,x+1,y+34,ww-2,1,0x3b5690);title(h,x+12,y+8,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
   if(ww>=160){title(h,x+ww-93,y+8,"-");title(h,x+ww-59,y+8,w->maximized?"R":"+");}
   title(h,x+ww-25,y+8,"X");
+  if(!w->maximized){for(unsigned i=0;i<3;i++)rect(h,x+ww-5-3*i,y+hh-4,2,2+3*i,0x94a3b8);}
   if(w->id==1){PmmStats m=rest_memory_stats();char line[80],*p=ui_add(line,"RAM managed: ");p=ui_num(p,m.usable/1048576);ui_add(p," MiB");title(h,x+16,y+52,line);
    p=ui_add(line,"RAM free: ");p=ui_num(p,m.free/1048576);ui_add(p," MiB");title(h,x+16,y+80,line);
    title(h,x+16,y+108,"CPU usage: unavailable");}
@@ -365,6 +366,22 @@ static void desktop_window_open(unsigned id){
  if(x+w>(int)h->width)x=(int)h->width-w;
  if(y+ht>(int)h->height)y=(int)h->height-ht;
  ade_window_open(&desktop_windows,id,x,y,w,ht);
+}
+/* A separate task shelf leaves the six application shortcuts unchanged. */
+static int desktop_has_minimized(void){
+ for(unsigned id=1;id<=3;id++)if(ade_window_is_minimized(&desktop_windows,id))return 1;
+ return 0;
+}
+static void desktop_task_shelf(const UefiBoot *h){
+ if(h->width<650||h->height<360||!desktop_has_minimized())return;
+ unsigned x=(h->width-420)/2,y=h->height-105;
+ static const char *names[]={"System Monitor","Active Model","AI Assistant"};
+ panel(h,x,y,420,32,0x7774d0,0x171e35);
+ for(unsigned i=0;i<3;i++)if(ade_window_is_minimized(&desktop_windows,i+1)){
+  unsigned bx=x+5+i*138;
+  rounded(h,bx,y+3,134,26,7,0x334155);
+  title(h,bx+8,y+6,names[i]);
+ }
 }
 static void desktop_home(const UefiBoot*h){
  unsigned w=h->width,ht=h->height;
@@ -403,6 +420,7 @@ static void desktop_home(const UefiBoot*h){
   for(unsigned i=0;i<6;i++){unsigned xx=x+14+(i%2)*140,yy=y+78+(i/2)*66;panel(h,xx,yy,130,54,0x4b68af,0x223565);app_tile(h,xx+5,yy+6,icons[i],0);title(h,xx+53,yy+15,app[i]);}
   title(h,x+16,y+280,"System apps are available from the rail");
  }
+ desktop_task_shelf(h);
 }
 static void desktop_draw(void){
  const UefiBoot*display=uefi_boot;if(!valid(display))return;
@@ -625,9 +643,22 @@ void gop_mouse(int dx,int dy,unsigned buttons){
  const UefiBoot*h=uefi_boot;if((!desktop&&!terminal_mode)||!valid(h))return;
  if(mouse_x<0){mouse_x=(int)h->width/2;mouse_y=(int)h->height/2;}
  cursor_restore(h);mouse_x+=dx;mouse_y-=dy;if(mouse_x<0)mouse_x=0;if(mouse_y<0)mouse_y=0;if(mouse_x>=(int)h->width)mouse_x=(int)h->width-1;if(mouse_y>=(int)h->height)mouse_y=(int)h->height-1;
+ /* The task shelf and dock are painted above windows. Captured drags still
+    receive motion/release; only fresh presses are routed to shell controls. */
+ int fresh=(buttons&1)&&!(mouse_buttons&1);
+ int dock_x=((int)h->width-420)/2;
+ int dock_press=desktop&&screen==0&&fresh&&h->width>=650&&h->height>=360&&mouse_x>=dock_x&&mouse_x<dock_x+420&&mouse_y>=(int)h->height-67&&mouse_y<(int)h->height-12;
+ if(desktop&&screen==0&&fresh&&!chat_busy&&h->width>=650&&h->height>=360&&desktop_has_minimized()&&mouse_x>=dock_x&&mouse_x<dock_x+420&&mouse_y>=(int)h->height-105&&mouse_y<(int)h->height-73){
+  int offset=mouse_x-dock_x-5;
+  if(offset>=0&&offset<414&&offset%138<134&&mouse_y>=(int)h->height-102&&mouse_y<(int)h->height-76){
+   unsigned id=(unsigned)(offset/138)+1;
+   if(ade_window_restore_minimized(&desktop_windows,id)){launcher_open=0;desktop_draw();}
+  }
+  mouse_buttons=buttons;cursor_draw(h);return;
+ }
  /* The launcher is painted above windows; route its clicks first. */
  int launcher_click=launcher_open&&h->width>=650&&h->height>=500&&mouse_x>=165&&mouse_x<465&&mouse_y>=(int)h->height-395&&mouse_y<(int)h->height-83&&(buttons&1)&&!(mouse_buttons&1);
- if(desktop&&screen==0&&!launcher_click){
+ if(desktop&&screen==0&&!launcher_click&&!dock_press){
   int hit=ade_window_hit(&desktop_windows,mouse_x,mouse_y);
   int target=desktop_windows.dragging>=0?desktop_windows.dragging:(hit>=0?(int)desktop_windows.windows[hit].id:-1);
   AdeWindow before={0};int found=0;
@@ -635,6 +666,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   /* Focus changes also invalidate the old/new active window decorations. */
   AdeWindow old_active={0};
   for(unsigned i=desktop_windows.count;i>0;i--)if(desktop_windows.windows[i-1].visible){old_active=desktop_windows.windows[i-1];break;}
+  int shelf_before=desktop_has_minimized();
   int handled=ade_window_pointer(&desktop_windows,mouse_x,mouse_y,(buttons&1)!=0,(buttons&1)&&!(mouse_buttons&1),(int)h->width,(int)h->height);
   if(handled){
    if(found){damage_active=1;damage_x0=before.x;damage_y0=before.y;damage_x1=before.x+before.w+4;damage_y1=before.y+before.h+7;
@@ -653,6 +685,8 @@ void gop_mouse(int dx,int dy,unsigned buttons){
     if(damage_x0<0)damage_x0=0;
     if(damage_y0<0)damage_y0=0;
    }
+   /* Minimize can change the overlay outside the window damage rectangle. */
+   if(shelf_before!=desktop_has_minimized()||(target>0&&ade_window_is_minimized(&desktop_windows,(unsigned)target)))damage_active=0;
    mouse_saved=0;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;
   }
   if((buttons&1)&&hit>=0){mouse_buttons=buttons;cursor_draw(h);return;}

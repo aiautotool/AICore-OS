@@ -15,5 +15,28 @@ int main(void){
   assert(ade_window_pointer(&wm,width-55,70,1,1,width,height));assert(!wm.windows[0].maximized&&wm.windows[0].x==20&&wm.windows[0].y==80&&wm.windows[0].w==340&&wm.windows[0].h==170);
   assert(ade_window_pointer(&wm,275,90,1,1,width,height));assert(wm.windows[0].minimized);assert(ade_window_close(&wm,1));assert(!wm.windows[0].minimized&&!wm.windows[0].visible);
  }
- puts("PASS window open, stacking, drag, close, slot reuse, minimize, maximize and restore");
+ for(unsigned i=0;i<sizeof sizes/sizeof sizes[0];i++){
+  int width=sizes[i][0],height=sizes[i][1];ade_windows_init(&wm);
+  assert(ade_window_open(&wm,1,160,80,340,170));
+  assert(ade_window_pointer(&wm,495,245,1,1,width,height));
+  assert(wm.resizing&&wm.dragging==1);
+  assert(ade_window_pointer(&wm,width-1,height-1,1,0,width,height));
+  assert(wm.windows[0].w==width-168&&wm.windows[0].h==height-155);
+  assert(!ade_window_pointer(&wm,width-1,height-1,1,0,width,height));
+  assert(ade_window_pointer(&wm,161,81,1,0,width,height));
+  assert(wm.windows[0].w==340&&wm.windows[0].h==170);
+  assert(!ade_window_pointer(&wm,161,81,0,0,width,height));
+  assert(!wm.resizing&&wm.dragging==-1);
+  assert(ade_window_pointer(&wm,495,245,1,1,width,height));
+  assert(ade_window_minimize(&wm,1)&&!wm.resizing&&wm.dragging==-1);
+  assert(ade_window_is_minimized(&wm,1)&&!ade_window_restore_minimized(&wm,99));
+  assert(ade_window_open(&wm,2,200,100,340,170));
+  assert(ade_window_restore_minimized(&wm,1)&&wm.windows[wm.count-1].id==1);
+  assert(!ade_window_is_minimized(&wm,1)&&!ade_window_restore_minimized(&wm,1));
+  assert(wm.windows[wm.count-1].w==340&&wm.windows[wm.count-1].h==170);
+  assert(ade_window_toggle_maximize(&wm,1,width,height));
+  assert(ade_window_pointer(&wm,width-13,height-80,1,1,width,height));
+  assert(!wm.resizing&&wm.dragging==-1);
+ }
+ puts("PASS window open, stacking, drag, close, slot reuse, minimize, maximize, restore, resize and task restore");
 }

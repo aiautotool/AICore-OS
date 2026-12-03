@@ -16,9 +16,26 @@ windows for a fresh pointer press in its bounds.
 Host state tests exercise 800x600, 1366x768, 1920x1080 and 2560x1440
 geometry. These are not framebuffer or physical hardware acceptance tests.
 GOP remains a transitional renderer: no independent app surfaces,
-full compositor, resize grips, minimized-window dock integration or
-asynchronous inference is claimed. Verify actual UEFI screenshots and
+full compositor or asynchronous inference is claimed. Verify actual UEFI screenshots and
 mouse interactions before integrating into the baseline.
 
-Next: UEFI build and pointer regression, then resize and dock restoration,
-followed by shared theme/layout and compositor work.
+## Resize and task shelf
+
+Normal windows can be resized from the lower-right 14-pixel grip. The
+original content size is the minimum, and resizing leaves space for the
+dock. Maximized windows cannot be resized. Pointer capture survives motion
+outside the window and ends on release, minimize or close.
+
+A task shelf above the existing six-icon dock displays minimized Home
+information windows only. Clicking a task restores its existing geometry
+and raises it without launching a different application. Fresh presses
+on the dock and task shelf take precedence over overlapping windows.
+Changes to task shelf visibility force a full framebuffer copy; ordinary
+resize uses the existing old/new rectangle damage path.
+
+Host tests cover size limits, repeated motion, release, minimize during
+capture, task restoration and maximized resize rejection at four display
+sizes. Full UEFI interaction and screenshot acceptance remain separate.
+
+Next: confirm hosted CI and add framebuffer interaction assertions for
+resize and task shelf, then shared theme/layout and compositor work.

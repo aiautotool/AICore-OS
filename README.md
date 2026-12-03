@@ -117,3 +117,9 @@ In the local document workspace, use `P`/`N` or the page buttons to move
 between document chunks, Up/Down to scroll and Esc to return. UTF-8 text is
 validated; the byte range shows progress. The existing FAT chain budget
 still limits document size. Editing and writes remain unavailable.
+
+An experimental transactional AICore text workspace disk can be created
+with `python3 tools/workspace_disk.py new-workspace.img`. The command refuses
+existing paths. The dedicated format is not FAT or a system disk; its initial
+limits are eight records, 63 ASCII filename characters and 1975 ASCII text
+bytes per record. Run `make workspace-test` for fault-injection coverage.

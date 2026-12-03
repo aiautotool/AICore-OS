@@ -41,7 +41,7 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/agent_broker.o build/ai_provider.o build/desktop_agent.o build/graphics_compositor.o build/desktop_shell.o build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/agent_broker.o build/ai_provider.o build/desktop_agent.o build/graphics_compositor.o build/desktop_shell.o build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/workspace.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
 build/ai_provider.o: ai/provider/provider.c ai/provider/provider.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
@@ -107,7 +107,9 @@ build/nvme.o: drivers/storage/nvme.c fs/storage.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/virtio_blk.o: drivers/storage/virtio_blk.c fs/vfs.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/ata.o: drivers/storage/ata.c fs/vfs.h | build
+build/workspace.o: fs/workspace.c fs/workspace.h fs/vfs.h | build
+	$(CC) $(CFLAGS) -c $< -o $@
+build/ata.o: drivers/storage/ata.c fs/vfs.h fs/workspace.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/ethernet.o: net/ethernet.c net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
@@ -220,6 +222,10 @@ physical-test: | build
 	$(CC) -O2 -std=c11 -Wall -Wextra $(INCLUDES) tests/physical_test.c kernel/memory/physical.c kernel/memory/pmm.c drivers/firmware/discovery.c -o build/physical-test
 	./build/physical-test
 
+.PHONY: workspace-test
+workspace-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/workspace_test.c fs/workspace.c -o build/workspace-test
+	./build/workspace-test
 .PHONY: storage-test
 storage-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/storage_test.c fs/storage.c -o build/storage-test
@@ -275,7 +281,7 @@ uefi-catalog-test: | build
 desktop-font-test: build/inter_vietnamese.h
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/console -Ibuild tests/desktop_font_test.c -o build/desktop-font-test
 	./build/desktop-font-test
-build/gop.o: drivers/console/gop.c desktop/files/browser.h fs/storage.h kernel/memory/uefi_catalog.h drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
+build/gop.o: drivers/console/gop.c fs/workspace.h desktop/files/browser.h fs/storage.h kernel/memory/uefi_catalog.h drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Inet/wifi -Ibuild -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h

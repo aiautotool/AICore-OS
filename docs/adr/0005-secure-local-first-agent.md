@@ -285,3 +285,17 @@ Host tests assert exact bytes on both sides of a Vietnamese scalar boundary;
 QEMU tests exercise next, previous, scroll and return navigation. The existing
 FAT chain budget still limits file size. This is not editing or write support;
 no new privileges, cloud routes or filesystem mutation are enabled.
+
+## Writable workspace: transactional data foundation
+
+A separate 128-sector experimental ACWORK1 disk stores eight bounded text
+records in alternating CRC-checked banks. Each mutation invalidates the
+inactive bank, flushes data, and publishes a generation commit record. A
+failed write/flush disables further operations until remount. The previous
+valid bank remains available; CRC is corruption detection, not encryption
+or authenticity. The ATA write path is restricted to QEMU TCG, exact disk
+size and marker; no partition table or marker is writable. Existing FAT
+and model-loading paths remain unchanged. Host fault injection covers each
+write/flush boundary, rename, duplicate, trash, restore and purge. This is
+not a general writable FAT filesystem, power-loss hardware certification,
+or secure erasure. Physical disk writes remain unsupported.

@@ -267,11 +267,15 @@ usb-image-with-model: uefi
 FONT_PYTHON ?= python3
 build/inter_vietnamese.h: tools/vietnamese_font.py assets/fonts/Inter.ttf | build
 	$(FONT_PYTHON) tools/vietnamese_font.py assets/fonts/Inter.ttf $@
+.PHONY: uefi-catalog-test
+uefi-catalog-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/memory tests/uefi_catalog_test.c -o build/uefi-catalog-test
+	./build/uefi-catalog-test
 .PHONY: desktop-font-test
 desktop-font-test: build/inter_vietnamese.h
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/console -Ibuild tests/desktop_font_test.c -o build/desktop-font-test
 	./build/desktop-font-test
-build/gop.o: drivers/console/gop.c drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
+build/gop.o: drivers/console/gop.c kernel/memory/uefi_catalog.h drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Inet/wifi -Ibuild -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h

@@ -195,6 +195,14 @@ with tempfile.TemporaryDirectory() as td:
     workflow_done=(ROOT/'build/uefi-gui-workflow-files.ppm').resolve();hmp('screendump '+str(workflow_done))
     ww,wh,wp=ppm(workflow_done);assert (ww,wh)==(dw,dh) and wp[54*ww*3:]==dp[54*dw*3:],'workflow failed to open Files'
     print('PASS native two-step workflow with separate confirmations')
+    hmp('sendkey slash');time.sleep(1)
+    for char in 'kernel':hmp('sendkey '+char);time.sleep(.15)
+    kernel_filter=(ROOT/'build/uefi-gui-files-kernel-filter.ppm').resolve();hmp('screendump '+str(kernel_filter))
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey slash');time.sleep(1)
+    for char in 'notpresent':hmp('sendkey '+char);time.sleep(.15)
+    empty_filter=(ROOT/'build/uefi-gui-files-empty-filter.ppm').resolve();hmp('screendump '+str(empty_filter))
+    assert kernel_filter.read_bytes()!=empty_filter.read_bytes(),'file search framebuffer did not change'
+    print('PASS boot catalog search interaction (framebuffer change)')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial

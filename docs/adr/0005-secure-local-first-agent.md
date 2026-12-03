@@ -195,3 +195,17 @@ arbitrary file operations. The model cannot create or execute a recipe. Tests
 cover scope denial before the first action, cancellation, failed dispatch,
 input mutation, replay and separate QEMU confirmations. No cloud egress or
 new backend capabilities are introduced.
+
+## Checkpoint: read-only USB root catalog
+
+Before ExitBootServices, the UEFI loader enumerates the actual boot volume
+root and copies at most 24 bounded metadata entries into its owned handoff
+page. EFI_FILE_INFO size, terminator and name characters are validated;
+unsupported names or exhausted scan budget mark a partial snapshot. Names
+are data only and never used for path execution. Files displays actual names,
+file byte counts and directory markers, with local case-insensitive ASCII
+filename filtering and optional basic Telex input. No firmware services are
+called after exit. This is a boot-time snapshot, not a live mounted VFS, and
+only the boot volume root is covered. No document contents, recursive
+traversal, rename, writes, deletion or external egress are enabled. Tests
+cover malformed metadata, bounds, search and QEMU framebuffer interaction.

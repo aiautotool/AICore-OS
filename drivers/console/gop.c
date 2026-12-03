@@ -1,4 +1,5 @@
 #include "uefi_boot.h"
+#include "uefi_catalog.h"
 #include "../../graphics/renderer/surface.h"
 #include "../../graphics/renderer/compositor.h"
 #include "../../desktop/window_manager/window.h"
@@ -23,6 +24,9 @@ static unsigned x,y;static int started; static unsigned top=48;
 static int desktop, screen, system_ok, network_ready;
 static int launcher_open, search_open, quick_open, agent_open;
 static AdeAgent user_agent;
+static AdeAgent file_query;
+static int file_search,file_telex;
+static unsigned file_offset;
 static AdeWorkflow user_workflow;
 static int agent_telex;
 static AdeBroker user_broker;
@@ -141,13 +145,32 @@ static void panel(const UefiBoot*h,unsigned px,unsigned py,unsigned w,unsigned h
   rect(h,px+14,py+2,w-28,1,((fr+(br>>2))<<16)|((fg+(bg>>2))<<8)|(fb+(bb>>2)));
  }
 }
+static char *ui_add(char *p,const char *s);
+static char *ui_num(char *p,uint64_t v);
+static void files_reset(void){file_search=file_telex=0;file_offset=0;ade_agent_reset(&file_query);}
 static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
- unsigned topy=78;title(h,left+18,topy,"Files");title(h,left+18,topy+30,"Read-only storage browser");
- panel(h,left+18,topy+68,area-36,ht-150,0x4f6fc0,0x0e1a3b);
- title(h,left+38,topy+88,"AICore volumes");
- panel(h,left+38,topy+122,area-76,54,0x385ca8,0x152750);title(h,left+56,topy+140,"/models");title(h,left+56,topy+160,rest_model_source_available()?"GGUF model payload detected":"No model payload mounted");
- panel(h,left+38,topy+188,area-76,54,0x385ca8,0x152750);title(h,left+56,topy+206,"/system");title(h,left+56,topy+226,"UEFI native system files");
- title(h,left+38,topy+274,"File writes and directory creation are disabled until the storage service is complete.");
+ unsigned topy=78;title(h,left+18,topy,"Tập tin");
+ title_clipped(h,left+18,topy+30,area-36,"USB boot - danh mục chỉ đọc lúc khởi động");
+ panel(h,left+18,topy+62,area-36,ht-146,ADE_BORDER,ADE_PANEL);
+ rounded(h,left+32,topy+76,area-64,36,ADE_RADIUS_CONTROL,ADE_ELEVATED);
+ title_clipped(h,left+44,topy+83,area-88,file_query.length?file_query.input:file_search?"Nhập tên tập tin":"Nhấn / để tìm theo tên");
+ char buf[96],*p=ui_add(buf,"Mục: ");unsigned n=catalog_count(h),matches=0;
+ for(unsigned i=0;i<n;i++)if(catalog_matches(&h->catalog[i],file_query.input))matches++;
+ p=ui_num(p,matches);p=ui_add(p," / ");ui_num(p,n);
+ title(h,left+38,topy+122,buf);
+ unsigned row=topy+154,shown=0,skip=0;
+ for(unsigned i=0;i<n&&row+36<ht-94;i++){
+  const UefiCatalogEntry *e=&h->catalog[i];if(!catalog_matches(e,file_query.input))continue;
+  if(skip++<file_offset)continue;
+  char name[UEFI_NAME_CAP];unsigned k=0;while(k+1<sizeof name&&e->name[k]){name[k]=e->name[k];k++;}name[k]=0;
+  panel(h,left+32,row,area-64,34,ADE_BORDER,ADE_ELEVATED);
+  title_clipped(h,left+44,row+6,area>250?area-220:area-88,name);
+  if(area>250){p=ui_add(buf,e->directory?"DIR":"");if(!e->directory){p=ui_num(p,e->bytes);ui_add(p," B");}title_clipped(h,left+area-162,row+6,118,buf);}
+  row+=40;shown++;
+ }
+ if(!shown)title_clipped(h,left+38,row,area-76,n?"Không tìm thấy":"Danh mục chưa khả dụng");
+ title_clipped(h,left+38,ht-90,area-76,h->catalog_version!=UEFI_CATALOG_VERSION?"Firmware catalog unavailable":h->catalog_state==UEFI_CATALOG_COMPLETE?"Snapshot đầy đủ - không cập nhật trực tiếp":"Snapshot giới hạn - có thể thiếu mục");
+ title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"/ : tìm | Up/Down: cuộn | Esc: Home");
 }
 static void stroke(const UefiBoot*h,int x0,int y0,int x1,int y1,unsigned width,uint32_t color){
  int dx=x1>x0?x1-x0:x0-x1, sx=x0<x1?1:-1, dy=-(y1>y0?y1-y0:y0-y1), sy=y0<y1?1:-1, err=dx+dy;
@@ -492,7 +515,7 @@ static void desktop_task_shelf(const UefiBoot *h){
   title_clipped(h,bx+8,y+6,118,names[i]);
  }
 }
-static void shell_close(void){launcher_open=search_open=quick_open=agent_open=0;quick_selected=0;ade_search_reset(&app_search);ade_workflow_cancel(&user_workflow);ade_agent_reset(&user_agent);}
+static void shell_close(void){files_reset();launcher_open=search_open=quick_open=agent_open=0;quick_selected=0;ade_search_reset(&app_search);ade_workflow_cancel(&user_workflow);ade_agent_reset(&user_agent);}
 static void shell_toggle(int mode){
  if(!ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w)return;
  int already=mode==1?launcher_open&&!search_open:mode==2?search_open:mode==3?quick_open:agent_open;
@@ -741,7 +764,7 @@ static void desktop_draw(void){
  unsigned left=side+12, right=(w>1050&&screen!=3&&screen!=1&&screen!=2&&screen!=4&&screen!=5&&screen!=6&&screen!=7)?235:0, area=w>left+right+24?w-left-right-24:0;
  if(area<120)goto present;
  if(screen==5){}
- else if(screen==8&&area>=650&&ht>=500){files_page(h,left,area,ht);}
+ else if(screen==8&&area>=320&&ht>=500){files_page(h,left,area,ht);}
  else if(screen==6&&area>=800&&ht>=650){about_page(h,left,area,ht);}
  else if(screen==7&&area>=800&&ht>=650){api_page(h,left,area,ht);}
  else if(screen==1&&area>=800&&ht>=650){chat_page(h,left,area,ht);}
@@ -866,6 +889,19 @@ int gop_key(char c){
  }
  if((c==7||c==11||screen==0)&&shell_key(c))return 1;
  if(screen==0&&(c=='a'||c=='A')){shell_toggle(1);desktop_draw();return 1;}
+ if(screen==8){
+  if(file_search){
+   if(c==27){files_reset();desktop_draw();return 1;}
+   if(c==10||c==13){file_search=0;desktop_draw();return 1;}
+   if(c==9){file_telex=!file_telex;desktop_draw();return 1;}
+   if(file_telex?ade_agent_telex_edit(&file_query,(unsigned char)c):ade_agent_edit(&file_query,(unsigned char)c)){file_offset=0;desktop_draw();}
+   return 1;
+  }
+  if(c=='/'){file_search=1;file_offset=0;ade_agent_reset(&file_query);desktop_draw();return 1;}
+  if(c==1||c==2){unsigned n=0;for(unsigned i=0;i<catalog_count(uefi_boot);i++)if(catalog_matches(&uefi_boot->catalog[i],file_query.input))n++;
+   if(c==1&&file_offset)file_offset--;else if(c==2&&file_offset+1<n)file_offset++;desktop_draw();return 1;}
+  if(c==27)files_reset();
+ }
  if(screen==0&&(c=='m'||c=='M'||c=='s'||c=='S'||c=='w'||c=='W')){desktop_window_open((c=='s'||c=='S')?1:(c=='m'||c=='M')?2:3);desktop_draw();return 1;}
  if(c==1||c==2){static const unsigned pages[]={0,1,2,3,4,7,6};unsigned i=0;while(i<7&&pages[i]!=(unsigned)screen)i++;if(i==7)i=0;screen=pages[(i+(c==1?6:1))%7];desktop_draw();return 1;}
  if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%5;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else screen=(screen==6?0:6);desktop_draw();return 1;}

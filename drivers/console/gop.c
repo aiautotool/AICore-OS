@@ -1,6 +1,7 @@
 #include "uefi_boot.h"
 #include "uefi_catalog.h"
 #include "../../desktop/files/browser.h"
+#include "workspace.h"
 #include "../../graphics/renderer/surface.h"
 #include "../../graphics/renderer/compositor.h"
 #include "../../desktop/window_manager/window.h"
@@ -151,7 +152,9 @@ static void panel(const UefiBoot*h,unsigned px,unsigned py,unsigned w,unsigned h
 }
 static char *ui_add(char *p,const char *s);
 static char *ui_num(char *p,uint64_t v);
-static void files_reset(void){file_search=file_telex=file_live=0;file_offset=file_preview_scroll=file_preview_lines=0;ade_agent_reset(&file_query);ade_files_clear_preview(&live_files);live_files.scope=0;live_files.count=0;live_files.path[0]=0;}
+static void wrapped(const UefiBoot*,unsigned,unsigned,unsigned,unsigned,const char*);
+#include "../../desktop/files/writable.h"
+static void files_reset(void){ws_close();file_search=file_telex=file_live=0;file_offset=file_preview_scroll=file_preview_lines=0;ade_agent_reset(&file_query);ade_files_clear_preview(&live_files);live_files.scope=0;live_files.count=0;live_files.path[0]=0;}
 static void wrapped(const UefiBoot*,unsigned,unsigned,unsigned,unsigned,const char*);
 static unsigned live_matches(unsigned out[ADE_FILES_CAP]){unsigned n=0;for(unsigned i=0;i<live_files.count;i++)if(ade_files_match(&live_files.entries[i],file_query.input))out[n++]=i;return n;}
 static void live_mount(void){BlockDevice d;file_live=1;file_offset=0;file_search=0;ade_agent_reset(&file_query);if(!qemu_power_supported()||!ata_open(&d)){live_files.scope=live_files.count=0;live_files.status=ADE_FILES_UNSUPPORTED;ade_files_clear_preview(&live_files);return;}ade_files_mount(&live_files,d);}
@@ -189,6 +192,7 @@ static void live_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  title_clipped(h,left+32,ht-90,area-64,status);title_clipped(h,left+32,ht-66,area-64,live_files.preview_open?"P/N: trang | Up/Down: cuộn | Esc: về":"Enter: mở | Up/Down: chọn | Backspace: về | U: USB");
 }
 static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
+ if(file_write){ws_draw(h,left,area,ht);return;}
  if(file_live){live_draw(h,left,area,ht);return;}
  unsigned topy=78;title(h,left+18,topy,"Tập tin");
  title_clipped(h,left+18,topy+30,area-36,"USB boot - danh mục chỉ đọc lúc khởi động");
@@ -211,7 +215,7 @@ static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  }
  if(!shown)title_clipped(h,left+38,row,area-76,n?"Không tìm thấy":"Danh mục chưa khả dụng");
  title_clipped(h,left+38,ht-90,area-76,h->catalog_version!=UEFI_CATALOG_VERSION?"Firmware catalog unavailable":h->catalog_state==UEFI_CATALOG_COMPLETE?"Snapshot đầy đủ - không cập nhật trực tiếp":"Snapshot giới hạn - có thể thiếu mục");
- title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"D hoặc click dòng này: ổ tài liệu | / : tìm");
+ title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"D: ổ FAT | W: ổ cá nhân ghi được | / : tìm");
 }
 static void stroke(const UefiBoot*h,int x0,int y0,int x1,int y1,unsigned width,uint32_t color){
  int dx=x1>x0?x1-x0:x0-x1, sx=x0<x1?1:-1, dy=-(y1>y0?y1-y0:y0-y1), sy=y0<y1?1:-1, err=dx+dy;
@@ -928,6 +932,7 @@ int gop_key(char c){
   else if(c==9){if(screen==7)api_tab=(api_tab+1)%4;else if(screen==4)settings_tab=(settings_tab+1)%5;else if(screen==3)network_tab=(network_tab+1)%4;else if(screen==2)model_tab=(model_tab+1)%4;else return 1;desktop_draw();}
   return 1;
  }
+ if(screen==8&&file_write){ws_key(c);desktop_draw();return 1;}
  if((c==7||c==11||screen==0)&&shell_key(c))return 1;
  if(screen==0&&(c=='a'||c=='A')){shell_toggle(1);desktop_draw();return 1;}
  if(screen==8){
@@ -938,6 +943,7 @@ int gop_key(char c){
    if(file_telex?ade_agent_telex_edit(&file_query,(unsigned char)c):ade_agent_edit(&file_query,(unsigned char)c)){file_offset=0;desktop_draw();}
    return 1;
   }
+  if(!file_live&&(c=='w'||c=='W')){ws_start();desktop_draw();return 1;}
   if(!file_live&&(c=='d'||c=='D')){live_mount();desktop_draw();return 1;}
   if(file_live){
    if(c=='u'||c=='U'){files_reset();desktop_draw();return 1;}
@@ -1050,6 +1056,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   mouse_buttons=buttons;cursor_draw(h);return;
  }
  if((buttons&1)&&!(mouse_buttons&1)){
+  if(screen==8&&file_write){unsigned side=h->width>=800?225:135,left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=320&&h->height>=500)ws_pointer(left,area,h->height,mouse_x,mouse_y);desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
   if(h->width>=900&&mouse_y>=7&&mouse_y<44&&mouse_x>=(int)h->width-90&&mouse_x<(int)h->width-8){
    if(qemu_power_supported()){if(power_confirm){unsigned short port=0x604,value=0x2000;__asm__ volatile("outw %0,%1"::"a"(value),"Nd"(port));power_confirm=0;}else power_confirm=1;status_draw(h);}
    mouse_buttons=buttons;cursor_draw(h);return;
@@ -1072,7 +1079,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
    if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42){int target=(mouse_y-73)/42;if(target!=5){terminal_mode=0;desktop=1;screen=target==6?7:target==7?6:target;input_epoch++;mouse_saved=0;desktop_draw();}}
    mouse_buttons=buttons;cursor_draw(h);return;
   }
-  if(screen==8&&!file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)&&mouse_y>=(int)h->height-70&&mouse_y<(int)h->height-40){live_mount();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}}
+  if(screen==8&&!file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)&&mouse_y>=(int)h->height-70&&mouse_y<(int)h->height-40){if(mouse_x<(int)(left+area/2))live_mount();else ws_start();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}}
   if(screen==8&&file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;
    if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)){
     if(live_files.preview_open&&mouse_y>=(int)h->height-126&&mouse_y<(int)h->height-100){

@@ -123,3 +123,11 @@ with `python3 tools/workspace_disk.py new-workspace.img`. The command refuses
 existing paths. The dedicated format is not FAT or a system disk; its initial
 limits are eight records, 63 ASCII filename characters and 1975 ASCII text
 bytes per record. Run `make workspace-test` for fault-injection coverage.
+
+Open Files (`F`) then `W` in QEMU TCG with a dedicated ACWORK1 disk as
+primary slave. Use N to create, Tab to change name/body, Left/Right to move
+within text, Ctrl+S to persist, Enter to edit, R to rename, C to copy, D to
+trash, T to switch the trash view, Enter to restore and D in trash to purge
+(with confirmation). Escape twice discards drafts. FAT remains read-only.
+`python3 tests/writable_workspace_vm_test.py` exercises a real guest and
+checks the persisted bank bytes after reboot. No physical writes enabled.

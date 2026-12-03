@@ -80,10 +80,11 @@ static char keyboard_poll(void){
  if(pause_bytes){--pause_bytes;return 0;}
  if(k==0xe1){pause_bytes=5;extended=0;return 0;}
  if(k==0xe0){extended=1;return 0;}
- if(extended){extended=0;if(k==0x1d){ctrl|=2;return 0;}if(k==0x9d){ctrl&=~2u;return 0;}if(k==0x48)return 1;if(k==0x50)return 2;return 0;}
+ if(extended){extended=0;if(k==0x1d){ctrl|=2;return 0;}if(k==0x9d){ctrl&=~2u;return 0;}if(k==0x48)return 1;if(k==0x50)return 2;if(k==0x4b)return 3;if(k==0x4d)return 4;return 0;}
  if(k==0x1d){ctrl|=1;return 0;}if(k==0x9d){ctrl&=~1u;return 0;}
  if(ctrl&&k==0x25)return 11;
  if(ctrl&&k==0x22)return 7;
+ if(ctrl&&k==0x1f)return 19;
  if(k==0x2a){shift|=1;return 0;} if(k==0x36){shift|=2;return 0;}
  if(k==0xaa){shift&=~1u;return 0;} if(k==0xb6){shift&=~2u;return 0;}
  if(k==0x3a){if(!caps_down)caps^=1;caps_down=1;return 0;}

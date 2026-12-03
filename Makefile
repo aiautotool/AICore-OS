@@ -281,7 +281,7 @@ uefi-catalog-test: | build
 desktop-font-test: build/inter_vietnamese.h
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/console -Ibuild tests/desktop_font_test.c -o build/desktop-font-test
 	./build/desktop-font-test
-build/gop.o: drivers/console/gop.c fs/workspace.h desktop/files/browser.h fs/storage.h kernel/memory/uefi_catalog.h drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
+build/gop.o: drivers/console/gop.c fs/workspace.h desktop/files/writable.h desktop/files/browser.h fs/storage.h kernel/memory/uefi_catalog.h drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
 	$(CC) $(CFLAGS) -Inet/wifi -Ibuild -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h

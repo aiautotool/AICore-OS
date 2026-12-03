@@ -299,3 +299,11 @@ and model-loading paths remain unchanged. Host fault injection covers each
 write/flush boundary, rename, duplicate, trash, restore and purge. This is
 not a general writable FAT filesystem, power-loss hardware certification,
 or secure erasure. Physical disk writes remain unsupported.
+
+The Files UI now exposes the dedicated writable volume with create, edit,
+rename, copy, trash, restore, purge and explicit save/discard confirmations.
+The keyboard path and mouse controls use typed local functions, not the model
+or REST. A QEMU regression creates a file, boots again, edits and checks the
+committed raw bank bytes after rename/copy/trash/restore. User-visible limits
+are eight records and 1975 ASCII text bytes; UTF-8 editing, arbitrary files,
+folders, physical drivers, permissions and secure erase are not yet supported.

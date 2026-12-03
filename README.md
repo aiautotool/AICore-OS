@@ -98,3 +98,12 @@ make gguf-q4k-bench
 ## Kiến trúc và trạng thái phát triển
 
 Xem [kiến trúc hiện tại](docs/architecture/SYSTEM_ARCHITECTURE.md), [ma trận chức năng](docs/roadmap/FEATURE_MATRIX.md), [lộ trình](docs/roadmap/MASTER_ROADMAP.md) và [trạng thái phiên phát triển](PROJECT_STATE.md). Các kết quả QEMU không thay thế kiểm thử phần cứng thật.
+
+### Experimental local document workspace (QEMU)
+
+Open Files with `F`, then press `D` to mount a dedicated GPT/FAT32 primary
+slave ATA disk containing a `DOCS` directory, in QEMU TCG only. Enter opens a
+folder or TXT/MD/LOG preview; Backspace navigates back, `/` filters, `R`
+refreshes and `U` returns to the boot snapshot. No writes or AI ingestion.
+Run `python3 tests/files_workspace_test.py` after `make uefi` to exercise the
+real guest with a disposable data disk. This is not physical USB support.

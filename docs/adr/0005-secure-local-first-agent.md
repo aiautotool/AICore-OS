@@ -238,3 +238,19 @@ write API, automatic document ingestion or cloud egress is added.
 This is a trusted-caller namespace restriction, not a filesystem sandbox:
 malicious FAT cross-links and media changes require further validation,
 Unicode LFN, mount management and broker authorization remain outstanding.
+
+## Product checkpoint: local document workspace (experimental transport)
+
+The Files page now offers an explicit D action for an experimental ATA
+workspace in QEMU TCG, separate from the existing USB snapshot. Only a
+GPT/FAT32 DOCS directory is accepted; the device is stripped of write and
+flush callbacks. A bounded browser supports directory navigation, filename
+filtering, text preview (TXT, MD, LOG), back and refresh, with explicit
+unsupported/error/truncated states. No data is supplied to AI or a network.
+Preview is capped at 2048 bytes and controls are rejected or sanitized;
+UI restricts rendered code points. The trusted scope is not an adversarial
+filesystem sandbox. Actual physical ATA/USB/NVMe and Unicode long names,
+large document support, persistent operations and user-facing permissions
+are still product release gates. A separate QEMU PC fixture attaches a real
+IDE disk and captures workspace transitions. Framebuffer changes are not
+proof of visual quality or text content; host storage regression is separate.

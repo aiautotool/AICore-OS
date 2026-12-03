@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Real QEMU IDE document disk, local file browsing, no network."""
+import os, shutil, socket, struct, subprocess, sys, tempfile, time
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+os.chdir(ROOT);sys.path.insert(0,str(ROOT/'tools'))
+from uefi_usb import build
+from fat_model_disk import make_image
+def document_disk(path,tmp):
+    seed=tmp/'seed';seed.write_bytes(bytes(1536));make_image(seed,path)
+    with path.open('r+b') as f:
+        def get(lba):f.seek(lba*512);return bytearray(f.read(512))
+        def put(lba,b):f.seek(lba*512);f.write(b)
+        base=2048;b=get(base);fat=base+struct.unpack_from('<H',b,14)[0];root=fat+struct.unpack_from('<I',b,36)[0]
+        def entry(name,c,n=0,attr=32):
+            x=bytearray(32);x[:11]=name;x[11]=attr;struct.pack_into('<H',x,26,c);struct.pack_into('<I',x,28,n);return x
+        table=get(fat)
+        for c in (6,7,8):struct.pack_into('<I',table,c*4,0x0fffffff)
+        put(fat,table)
+        put(root,entry(b'DOCS       ',6,attr=16)+bytes(480))
+        put(root+4,entry(b'NOTES      ',7,attr=16)+bytes(480))
+        content=b'AICore local document\nRead-only workspace\n'
+        put(root+5,entry(b'README  TXT',8,len(content))+bytes(480))
+        put(root+6,content+bytes(512-len(content)))
+qemu=shutil.which('qemu-system-x86_64');assert qemu
+pairs=[('/usr/share/OVMF/OVMF_CODE_4M.fd','/usr/share/OVMF/OVMF_VARS_4M.fd'),('/usr/share/OVMF/OVMF_CODE.fd','/usr/share/OVMF/OVMF_VARS.fd')]
+code,vars=next((c,v) for c,v in pairs if Path(c).is_file() and Path(v).is_file())
+with tempfile.TemporaryDirectory() as td:
+    d=Path(td);usb=d/'usb.img';disk=d/'docs.img';nv=d/'vars.fd';shutil.copyfile(vars,nv)
+    build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',usb);document_disk(disk,d)
+    log=ROOT/'build/uefi-files-workspace.log'
+    cmd=[qemu,'-machine','pc','-accel','tcg','-cpu','max','-m','256M','-smp','1',
+         '-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={nv}',
+         '-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usb,format=raw,file={usb},snapshot=on',
+         '-device','usb-storage,drive=usb,bus=xhci.0,bootindex=1',
+         '-drive',f'if=ide,index=1,format=raw,file={disk},snapshot=on',
+         '-nic','none','-display','none','-serial','stdio','-monitor',f'unix:{d/"mon"},server=on,wait=off','-no-reboot']
+    with log.open('wb') as out:
+        proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT)
+        try:
+            deadline=time.monotonic()+120
+            while 'UEFI kernel handoff and selftests: PASS' not in log.read_text(errors='replace'):
+                if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('workspace boot timeout')
+                time.sleep(.2)
+            with socket.socket(socket.AF_UNIX) as mon:
+                mon.settimeout(10);mon.connect(str(d/'mon'));time.sleep(.2);mon.recv(4096)
+                def hmp(c):
+                    mon.sendall((c+'\n').encode());time.sleep(.5);return mon.recv(65536)
+                def shot(name):
+                    p=ROOT/f'build/uefi-gui-workspace-{name}.ppm';hmp('screendump '+str(p));return p.read_bytes().split(b'\n',3)[3]
+                time.sleep(3);hmp('sendkey f');time.sleep(1);hmp('sendkey d');time.sleep(1)
+                root=shot('root');hmp('sendkey ret');time.sleep(1);nested=shot('nested')
+                hmp('sendkey ret');time.sleep(1);preview=shot('preview')
+                assert root!=nested and nested!=preview,'directory or preview did not open'
+                hmp('sendkey backspace');time.sleep(1);back=shot('back')
+                # Compare central panel; status clock is outside this region.
+                assert back!=preview,'preview did not close'
+                hmp('sendkey backspace');time.sleep(1);parent=shot('parent')
+                assert parent!=back,'parent navigation did not change'
+                print('PASS live workspace navigation and preview framebuffer transitions')
+        finally:
+            proc.terminate()
+            try:proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()

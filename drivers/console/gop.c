@@ -1,5 +1,6 @@
 #include "uefi_boot.h"
 #include "uefi_catalog.h"
+#include "../../desktop/files/browser.h"
 #include "../../graphics/renderer/surface.h"
 #include "../../graphics/renderer/compositor.h"
 #include "../../desktop/window_manager/window.h"
@@ -27,6 +28,9 @@ static AdeAgent user_agent;
 static AdeAgent file_query;
 static int file_search,file_telex;
 static unsigned file_offset;
+static AdeFiles live_files;
+static int file_live;
+static int qemu_power_supported(void);
 static AdeWorkflow user_workflow;
 static int agent_telex;
 static AdeBroker user_broker;
@@ -147,8 +151,33 @@ static void panel(const UefiBoot*h,unsigned px,unsigned py,unsigned w,unsigned h
 }
 static char *ui_add(char *p,const char *s);
 static char *ui_num(char *p,uint64_t v);
-static void files_reset(void){file_search=file_telex=0;file_offset=0;ade_agent_reset(&file_query);}
+static void files_reset(void){file_search=file_telex=file_live=0;file_offset=0;ade_agent_reset(&file_query);ade_files_clear_preview(&live_files);live_files.scope=0;live_files.count=0;live_files.path[0]=0;}
+static void wrapped(const UefiBoot*,unsigned,unsigned,unsigned,unsigned,const char*);
+static unsigned live_matches(unsigned out[ADE_FILES_CAP]){unsigned n=0;for(unsigned i=0;i<live_files.count;i++)if(ade_files_match(&live_files.entries[i],file_query.input))out[n++]=i;return n;}
+static void live_mount(void){BlockDevice d;file_live=1;file_offset=0;file_search=0;ade_agent_reset(&file_query);if(!qemu_power_supported()||!ata_open(&d)){live_files.scope=live_files.count=0;live_files.status=ADE_FILES_UNSUPPORTED;ade_files_clear_preview(&live_files);return;}ade_files_mount(&live_files,d);}
+static void live_open(void){unsigned out[ADE_FILES_CAP],n=live_matches(out);if(file_offset>=n)return;if(ade_files_open(&live_files,out[file_offset])){if(!live_files.preview_open){file_offset=0;ade_agent_reset(&file_query);}}}
+static void live_back(void){if(ade_files_back(&live_files)){file_offset=0;ade_agent_reset(&file_query);}else if(!live_files.depth&&!live_files.preview_open)files_reset();}
+static void live_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
+ title(h,left+18,78,"Tài liệu cục bộ");title_clipped(h,left+18,108,area-36,"Ổ ATA thử nghiệm / DOCS - chỉ đọc");
+ panel(h,left+18,140,area-36,ht-146,ADE_BORDER,ADE_PANEL);
+ char buf[180],*p=ui_add(buf,"DOCS/");ui_add(p,live_files.path);title_clipped(h,left+32,150,area-64,buf);
+ if(live_files.preview_open){
+  p=ui_add(buf,"Xem trước: ");p=ui_num(p,live_files.preview_bytes);ui_add(p,live_files.preview_partial?" B (giới hạn)":" B");title_clipped(h,left+32,178,area-64,buf);
+  /* Render only supported UTF-8 scalars; never treat a document as commands. */
+  char clean[ADE_FILES_PREVIEW_CAP+1];unsigned used=0;const char *s=live_files.preview;
+  while(*s){const char *q=s;unsigned c=ade_text_next(&s);if(c=='\n'||(c>=32&&c<=126)||(c>=0xa0&&c<=0x24f)||(c>=0x1e00&&c<=0x1eff)){while(q<s&&used<ADE_FILES_PREVIEW_CAP)clean[used++]=*q++;}else if(used<ADE_FILES_PREVIEW_CAP)clean[used++]='?';}clean[used]=0;
+  wrapped(h,left+32,212,area-64,ht-110,clean);
+ }else{
+  rounded(h,left+32,174,area-64,36,ADE_RADIUS_CONTROL,ADE_ELEVATED);title_clipped(h,left+44,181,area-88,file_query.length?file_query.input:"/ : tìm tên tài liệu");
+  unsigned out[ADE_FILES_CAP],n=live_matches(out);if(file_offset>=n)file_offset=n?n-1:0;
+  unsigned row=220;for(unsigned i=file_offset;i<n&&row+32<ht-100;i++,row+=36){const FatEntry *e=&live_files.entries[out[i]];panel(h,left+32,row,area-64,32,i==file_offset?ADE_PRIMARY:ADE_BORDER,ADE_ELEVATED);title_clipped(h,left+44,row+5,area-170,e->name);p=ui_add(buf,e->directory?"DIR":"");if(!e->directory){p=ui_num(p,e->bytes);ui_add(p," B");}title_clipped(h,left+area-112,row+5,76,buf);}
+  if(!n)title_clipped(h,left+32,224,area-64,live_files.scope?"Không có kết quả":"Không tìm thấy ổ dữ liệu DOCS");
+ }
+ const char *status=live_files.status==ADE_FILES_IO?"Lỗi đọc ổ dữ liệu":live_files.status==ADE_FILES_UNSUPPORTED?"Không hỗ trợ tập tin hoặc ổ dữ liệu":live_files.status==ADE_FILES_TRUNCATED?"Danh sách giới hạn 64 mục":"Chỉ đọc - không gửi dữ liệu ra ngoài";
+ title_clipped(h,left+32,ht-90,area-64,status);title_clipped(h,left+32,ht-66,area-64,live_files.preview_open?"Esc / Backspace: quay lại":"Enter: mở | Up/Down: chọn | Backspace: về | U: USB");
+}
 static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
+ if(file_live){live_draw(h,left,area,ht);return;}
  unsigned topy=78;title(h,left+18,topy,"Tập tin");
  title_clipped(h,left+18,topy+30,area-36,"USB boot - danh mục chỉ đọc lúc khởi động");
  panel(h,left+18,topy+62,area-36,ht-146,ADE_BORDER,ADE_PANEL);
@@ -170,7 +199,7 @@ static void files_page(const UefiBoot*h,unsigned left,unsigned area,unsigned ht)
  }
  if(!shown)title_clipped(h,left+38,row,area-76,n?"Không tìm thấy":"Danh mục chưa khả dụng");
  title_clipped(h,left+38,ht-90,area-76,h->catalog_version!=UEFI_CATALOG_VERSION?"Firmware catalog unavailable":h->catalog_state==UEFI_CATALOG_COMPLETE?"Snapshot đầy đủ - không cập nhật trực tiếp":"Snapshot giới hạn - có thể thiếu mục");
- title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"/ : tìm | Up/Down: cuộn | Esc: Home");
+ title_clipped(h,left+38,ht-66,area-76,file_search?(file_telex?"Tab: EN | Enter: xong | Esc: thoát tìm":"Tab: Telex | Enter: xong | Esc: thoát tìm"):"/ : tìm | D: ổ tài liệu | Up/Down | Esc: Home");
 }
 static void stroke(const UefiBoot*h,int x0,int y0,int x1,int y1,unsigned width,uint32_t color){
  int dx=x1>x0?x1-x0:x0-x1, sx=x0<x1?1:-1, dy=-(y1>y0?y1-y0:y0-y1), sy=y0<y1?1:-1, err=dx+dy;
@@ -891,11 +920,21 @@ int gop_key(char c){
  if(screen==0&&(c=='a'||c=='A')){shell_toggle(1);desktop_draw();return 1;}
  if(screen==8){
   if(file_search){
-   if(c==27){files_reset();desktop_draw();return 1;}
+   if(c==27){file_search=0;file_offset=0;ade_agent_reset(&file_query);desktop_draw();return 1;}
    if(c==10||c==13){file_search=0;desktop_draw();return 1;}
    if(c==9){file_telex=!file_telex;desktop_draw();return 1;}
    if(file_telex?ade_agent_telex_edit(&file_query,(unsigned char)c):ade_agent_edit(&file_query,(unsigned char)c)){file_offset=0;desktop_draw();}
    return 1;
+  }
+  if(!file_live&&(c=='d'||c=='D')){live_mount();desktop_draw();return 1;}
+  if(file_live){
+   if(c=='u'||c=='U'){files_reset();desktop_draw();return 1;}
+   if(c==27||c==8){live_back();desktop_draw();return 1;}
+   if(live_files.preview_open)return 1;
+   if(c=='r'||c=='R'){if(live_files.scope)ade_files_refresh(&live_files);else live_mount();file_offset=0;desktop_draw();return 1;}
+   if(c==10||c==13){live_open();desktop_draw();return 1;}
+   if(c==1||c==2){unsigned out[ADE_FILES_CAP],n=live_matches(out);if(c==1&&file_offset)file_offset--;else if(c==2&&file_offset+1<n)file_offset++;desktop_draw();return 1;}
+   if(c!='/')return 1;
   }
   if(c=='/'){file_search=1;file_offset=0;ade_agent_reset(&file_query);desktop_draw();return 1;}
   if(c==1||c==2){unsigned n=0;for(unsigned i=0;i<catalog_count(uefi_boot);i++)if(catalog_matches(&uefi_boot->catalog[i],file_query.input))n++;
@@ -1015,6 +1054,13 @@ void gop_mouse(int dx,int dy,unsigned buttons){
   if(terminal_mode){
    if(mouse_x>=20&&mouse_x<(int)side-14&&mouse_y>=73&&mouse_y<73+8*42){int target=(mouse_y-73)/42;if(target!=5){terminal_mode=0;desktop=1;screen=target==6?7:target==7?6:target;input_epoch++;mouse_saved=0;desktop_draw();}}
    mouse_buttons=buttons;cursor_draw(h);return;
+  }
+  if(screen==8&&file_live&&h->height>=500){unsigned left=side+12,right=h->width>1050?235:0,area=h->width>left+right+24?h->width-left-right-24:0;
+   if(area>=320&&mouse_x>=(int)(left+32)&&mouse_x<(int)(left+area-32)){
+    if(!live_files.preview_open&&mouse_y>=174&&mouse_y<210){gop_key('/');mouse_buttons=buttons;cursor_draw(h);return;}
+    if(!live_files.preview_open&&mouse_y>=220&&mouse_y<(int)h->height-100){unsigned out[ADE_FILES_CAP],n=live_matches(out),idx=file_offset+(unsigned)(mouse_y-220)/36;if(idx<n){file_offset=idx;live_open();desktop_draw();}mouse_buttons=buttons;cursor_draw(h);return;}
+    if(mouse_y>=(int)h->height-70&&mouse_y<(int)h->height-40){live_back();desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}
+   }
   }
   if(screen==7&&h->width>=1061&&h->height>=650){unsigned left=side+12,area=h->width-left-24,mainw=area-232;
    if(mouse_y>=149&&mouse_y<187&&mouse_x>=(int)(left+5)&&mouse_x<(int)(left+mainw-5)){api_tab=((unsigned)mouse_x-left-5)/((mainw-10)/4);if(api_tab>3)api_tab=3;desktop_draw();mouse_buttons=buttons;cursor_draw(h);return;}

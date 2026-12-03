@@ -27,6 +27,8 @@ jobs:
         run: |
           python3 tests/uefi_vm_test.py --empty --cores 4 --gui-screenshots
           cp build/uefi-empty.log build/uefi-four-empty.log
+      - name: Read-only local document workspace
+        run: python3 tests/files_workspace_test.py
       - name: MADT startup with noncontiguous APIC IDs and GGUF fixture
         run: |
           python3 tests/uefi_vm_test.py --cores 6 --sparse-apic

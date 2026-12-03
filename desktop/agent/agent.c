@@ -142,7 +142,9 @@ int ade_agent_telex_edit(AdeAgent *a,int key){
   if(f<'a'||f>'z'){found=0;priority=0;}
   else if(vowel_index(c,&r,&t)){
    unsigned v=r%12;int shaped=v==1||v==2||v==4||v==7||v==8||v==10;
-   if(!found||shaped||!priority){start=off;end=(unsigned)(p-base);row=r;oldtone=t;found=1;priority=shaped;}
+   /* Common falling diphthongs (ai, oi, au, ay...) keep tone on the first vowel. */
+   int trailing_glide=found&&end==off&&!shaped&&(v==5||v==9||v==11);
+   if(!trailing_glide&&(!found||shaped||!priority)){start=off;end=(unsigned)(p-base);row=r;oldtone=t;found=1;priority=shaped;}
   }
   last=c;laststart=off;lastend=(unsigned)(p-base);
  }

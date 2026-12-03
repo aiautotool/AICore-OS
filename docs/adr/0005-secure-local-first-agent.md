@@ -133,3 +133,18 @@ limit, truncating model constants and code. Match the actual BIOS loader
 and require successful kernel selftests before REST inference assertions.
 This fixes a test harness mismatch, not a change to the bootloader or model.
 Full BIOS/QEMU regression remains required.
+
+## Regression checkpoint: Vietnamese intent and UTF-8 text events
+
+The deterministic router accepts precomposed Vietnamese letters using strict
+UTF-8 decoding and a bounded accent-folding table. Exact allowlist matching
+and explicit chat routing remain unchanged. The assistant text event API
+appends complete validated strings atomically, rejects malformed UTF-8,
+control characters and oversized input, and invalidates pending approval on
+successful edits. Backspace erases a full UTF-8 code point (not a grapheme).
+Desktop preset submission now rejects a failed insertion rather than previewing
+a truncated prefix. No new tool privileges or cloud egress are introduced.
+The PS/2 key path remains ASCII; Unicode IME, combining-mark normalization,
+font rendering and generalized text widgets are separate acceptance gates.
+Tests cover Vietnamese commands, atomic rejection and byte boundaries. CI
+and framebuffer acceptance must be verified independently.

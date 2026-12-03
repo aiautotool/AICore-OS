@@ -32,7 +32,8 @@ def document_disk(path,tmp):
         put(fat,table)
         put(root,entry(b'DOCS       ',6,attr=16)+bytes(480))
         put(root+4,entry(b'NOTES      ',7,attr=16)+bytes(480))
-        content=b'A'*2047+'ếtail'.encode('utf-8')
+        prefix=b'First line of the local document\nSecond line is different\n'
+        content=prefix+b'A'*(2047-len(prefix))+'ếtail'.encode('utf-8')
         alias=b'KEHOAC~1TXT';records=lfn('Kế hoạch tháng.txt',alias)+entry(alias,8,len(content))
         put(root+5,records+bytes(512-len(records)))
         padded=content+bytes(2560-len(content))

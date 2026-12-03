@@ -14,13 +14,26 @@ def document_disk(path,tmp):
         base=2048;b=get(base);fat=base+struct.unpack_from('<H',b,14)[0];root=fat+struct.unpack_from('<I',b,36)[0]
         def entry(name,c,n=0,attr=32):
             x=bytearray(32);x[:11]=name;x[11]=attr;struct.pack_into('<H',x,26,c);struct.pack_into('<I',x,28,n);return x
+        def lfn(name,alias):
+            units=list(struct.unpack('<'+'H'*(len(name.encode('utf-16le'))//2),name.encode('utf-16le')))
+            units.append(0)
+            while len(units)%13:units.append(0xffff)
+            checksum=0
+            for c in alias:checksum=(((checksum&1)<<7)+(checksum>>1)+c)&255
+            out=bytearray();offsets=(1,3,5,7,9,14,16,18,20,22,24,28,30)
+            for order in range(len(units)//13,0,-1):
+                x=bytearray(32);x[0]=order|(0x40 if order==len(units)//13 else 0);x[11]=15;x[13]=checksum
+                for off,c in zip(offsets,units[(order-1)*13:order*13]):struct.pack_into('<H',x,off,c)
+                out+=x
+            return out
         table=get(fat)
         for c in (6,7,8):struct.pack_into('<I',table,c*4,0x0fffffff)
         put(fat,table)
         put(root,entry(b'DOCS       ',6,attr=16)+bytes(480))
         put(root+4,entry(b'NOTES      ',7,attr=16)+bytes(480))
         content=b'AICore local document\nRead-only workspace\n'
-        put(root+5,entry(b'README  TXT',8,len(content))+bytes(480))
+        alias=b'KEHOAC~1TXT';records=lfn('Kế hoạch tháng.txt',alias)+entry(alias,8,len(content))
+        put(root+5,records+bytes(512-len(records)))
         put(root+6,content+bytes(512-len(content)))
 qemu=shutil.which('qemu-system-x86_64');assert qemu
 pairs=[('/usr/share/OVMF/OVMF_CODE_4M.fd','/usr/share/OVMF/OVMF_VARS_4M.fd'),('/usr/share/OVMF/OVMF_CODE.fd','/usr/share/OVMF/OVMF_VARS.fd')]

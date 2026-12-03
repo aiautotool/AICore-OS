@@ -160,7 +160,7 @@ static void live_back(void){if(ade_files_back(&live_files)){file_offset=0;ade_ag
 static void live_draw(const UefiBoot*h,unsigned left,unsigned area,unsigned ht){
  title(h,left+18,78,"Tài liệu cục bộ");title_clipped(h,left+18,108,area-36,"Ổ ATA thử nghiệm / DOCS - chỉ đọc");
  panel(h,left+18,140,area-36,ht-146,ADE_BORDER,ADE_PANEL);
- char buf[180],*p=ui_add(buf,"DOCS/");ui_add(p,live_files.path);title_clipped(h,left+32,150,area-64,buf);
+ char buf[180],*p;title(h,left+32,150,"DOCS/");title_clipped(h,left+88,150,area-120,live_files.path);
  if(live_files.preview_open){
   p=ui_add(buf,"Xem trước: ");p=ui_num(p,live_files.preview_bytes);ui_add(p,live_files.preview_partial?" B (giới hạn)":" B");title_clipped(h,left+32,178,area-64,buf);
   /* Render only supported UTF-8 scalars; never treat a document as commands. */

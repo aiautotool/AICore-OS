@@ -14,6 +14,15 @@ static void entry(unsigned char *p,const char *name,unsigned attr,unsigned clust
  p[26]=(unsigned char)cluster;p[27]=(unsigned char)(cluster>>8);
  for(unsigned i=0;i<4;i++)p[28+i]=(unsigned char)(bytes>>(8*i));
 }
+static void lfn_fixture(unsigned char *p,const char *alias,const uint16_t *name,unsigned len){
+ unsigned sum=0;for(unsigned i=0;i<11;i++)sum=(((sum&1)<<7)+(sum>>1)+(unsigned char)alias[i])&255;
+ unsigned slots=(len+13)/13;
+ static const unsigned off[]={1,3,5,7,9,14,16,18,20,22,24,28,30};
+ for(unsigned ord=slots;ord;ord--,p+=32){
+  memset(p,0,32);p[0]=(unsigned char)(ord|(ord==slots?64:0));p[11]=15;p[13]=(unsigned char)sum;
+  for(unsigned i=0;i<13;i++){unsigned k=(ord-1)*13+i,c=k<len?name[k]:k==len?0:0xffff;p[off[i]]=c;p[off[i]+1]=c>>8;}
+ }
+}
 static int seen_note(void *ctx,const FatEntry *e){
  if(!strcmp(e->name,"README.TXT"))(*(unsigned*)ctx)++;
  return 1;
@@ -47,9 +56,10 @@ static void relative_tests(FILE*fp,BlockDevice raw,BlockCache*cache,uint64_t bas
  assert(!fat_read_relative(&v,0,"NOTES",0,text,0));
  assert(!fat_stat_relative(&v,0,"NOTES/README.TXT/CHILD",&e));
  unsigned before=reads;
- const char *invalid[]={"../MODEL.RAM","NOTES/../MODEL.RAM","/MODEL.RAM","NOTES//README.TXT","NOTES/","NOTES/./README.TXT","C:MODEL.RAM","NOTES\\\\README.TXT","TOOLONGGG.TXT","A/B/C/D/E/F/G/H/I","NOTES/%2e%2e"};
+ const char *invalid[]={"../MODEL.RAM","NOTES/../MODEL.RAM","/MODEL.RAM","NOTES//README.TXT","NOTES/","NOTES/./README.TXT","C:MODEL.RAM","NOTES\\\\README.TXT","A/B/C/D/E/F/G/H/I","NOTES/%2e%2e"};
  for(unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++)assert(!fat_stat_relative(&v,0,invalid[i],&e));
  assert(reads==before);
+ assert(!fat_stat_relative(&v,0,"TOOLONGGG.TXT",&e));
  /* Product browser uses the same real sectors; rename test root entry to DOCS. */
  assert(rd(fp,rl,work));memcpy(work+32,"DOCS       ",11);assert(wr(fp,rl,work)&&fl(fp));
  d=block_cache(cache,raw);AdeFiles browser={0};unsigned saved_writes=writes;
@@ -59,6 +69,20 @@ static void relative_tests(FILE*fp,BlockDevice raw,BlockCache*cache,uint64_t bas
  assert(ade_files_back(&browser)&&!browser.preview_open&&browser.preview[0]==0);
  assert(ade_files_open(&browser,1)&&browser.preview_open&&browser.preview_bytes==0);
  assert(ade_files_back(&browser)&&ade_files_refresh(&browser)&&writes==saved_writes);
+ /* Long names use real VFAT directory slots, with an ASCII short alias. */
+ const uint16_t long_name[]={'K',0x1ebf,' ','h','o',0x1ea1,'c','h',' ','t','h',0xe1,'n','g','.','t','x','t'};
+ lfn_fixture(dir+128,"KEHOAC~1TXT",long_name,sizeof long_name/sizeof long_name[0]);
+ entry(dir+192,"KEHOAC~1TXT",32,7,5);
+ assert(wr(fp,rl+4,dir)&&fl(fp));d=block_cache(cache,raw);assert(fat_mount(&v,d,base,n));
+ assert(fat_stat_relative(&v,6,"Kế hoạch tháng.txt",&e)&&!strcmp(e.name,"Kế hoạch tháng.txt")&&!strcmp(e.short_name,"KEHOAC~1.TXT"));
+ assert(fat_read_relative(&v,6,"Kế hoạch tháng.txt",0,text,5)&&!memcmp(text,"hello",5));
+ assert(fat_stat_relative(&v,6,"kehoac~1.txt",&e));
+ assert(ade_files_mount(&browser,d)&&browser.count==3&&ade_files_match(&browser.entries[2],"hoạch"));
+ assert(ade_files_open(&browser,2)&&browser.preview_open&&!strcmp(browser.preview,"hello"));assert(ade_files_back(&browser));
+ dir[128+13]^=1;assert(wr(fp,rl+4,dir)&&fl(fp));d=block_cache(cache,raw);assert(fat_mount(&v,d,base,n));
+ assert(!fat_stat_relative(&v,6,"Kế hoạch tháng.txt",&e));
+ assert(fat_stat_relative(&v,6,"KEHOAC~1.TXT",&e)&&!strcmp(e.name,e.short_name));
+ memset(dir+128,0,96);
  /* Duplicate names fail closed; a directory alias to the root is refused. */
  entry(dir+128,"README  TXT",32,7,5);entry(dir+160,"ROOT       ",16,2,0);
  assert(wr(fp,rl+4,dir)&&fl(fp));d=block_cache(cache,raw);assert(fat_mount(&v,d,base,n));

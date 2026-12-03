@@ -259,3 +259,16 @@ The storage host regression also exercises the actual browser state with
 real disposable FAT sectors, exact preview bytes, empty text, preview
 clearing, read-only callbacks and unchanged write counters. Guest capture
 comparison excludes the clock and requires restoration of the parent view.
+
+## Product checkpoint: VFAT long filenames
+
+FAT32 enumeration now decodes ordered, checksum-bound VFAT LFN slots across
+sector/cluster boundaries, validates UTF-16 scalars and converts to bounded
+UTF-8. Malformed or unsupported LFN names fall back to the validated short
+alias. Relative lookup supports long names and aliases, fails closed on
+ambiguous matches, and rejects traversal, invalid UTF-8 and reserved syntax.
+The product browser accepts the same names; breadcrumbs no longer concatenate
+an unbounded path into a fixed label. Tests use a real Vietnamese LFN fixture
+on the disposable host and QEMU disks. Limits: 255 UTF-8 bytes per component,
+eight components, ASCII case-insensitive lookup and exact non-ASCII matching;
+no Unicode normalization, full case folding, LFN writes or media sandbox.

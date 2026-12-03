@@ -107,3 +107,8 @@ folder or TXT/MD/LOG preview; Backspace navigates back, `/` filters, `R`
 refreshes and `U` returns to the boot snapshot. No writes or AI ingestion.
 Run `python3 tests/files_workspace_test.py` after `make uefi` to exercise the
 real guest with a disposable data disk. This is not physical USB support.
+
+The read-only document workspace supports validated FAT long filenames,
+including precomposed Vietnamese. Names are limited to 255 UTF-8 bytes per
+component; short aliases remain usable. Unicode case folding and normalization
+are not yet supported. No LFN creation or modification is available.

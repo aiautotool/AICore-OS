@@ -518,7 +518,8 @@ static void agent_submit(void){
  case ADE_AGENT_CHAT:{
   unsigned n=user_agent.length;const char*input=user_agent.input;
   /* Keep model output separate from OS actions. Only prefill, never auto-send. */
-  if(n==6||n==5)n=0;
+  if(n==6&&input[0]=='a'&&input[1]=='s'&&input[2]=='k'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
+  if(n==6&&input[0]=='h'&&input[1]=='o'&&input[2]=='i'&&input[3]==' '&&input[4]=='a'&&input[5]=='i')n=0;
   for(unsigned i=0;i<n;i++)chat_prompt[i]=input[i];
   chat_len=n;chat_prompt[n]=0;shell_launch(0);return;
  }
@@ -538,8 +539,11 @@ static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
  panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title(h,r.x+28,r.y+285,user_agent.pending?"Apply":"Preview");
  panel(h,r.x+158,r.y+278,110,36,ADE_BORDER,ADE_ELEVATED);title(h,r.x+170,r.y+285,"Clear");
  title(h,r.x+18,r.y+324,"Recent approved actions (this session)");
- if(user_agent.history_count)title_clipped(h,r.x+18,r.y+348,r.w-36,ade_agent_label(user_agent.history[0]));
- else title(h,r.x+18,r.y+348,"No actions yet");
+ if(user_agent.history_count){
+  unsigned half=(r.w-44)/2;
+  title_clipped(h,r.x+18,r.y+348,half,ade_agent_label(user_agent.history[0]));
+  if(user_agent.history_count>1)title_clipped(h,r.x+24+half,r.y+348,half,ade_agent_label(user_agent.history[1]));
+ }else title(h,r.x+18,r.y+348,"No actions yet");
  title(h,r.x+18,r.y+373,"English / unaccented Vietnamese   Esc: close");
 }
 static int agent_pointer(AdeShellRect r,int px,int py){
@@ -580,6 +584,7 @@ static int shell_key(char c){
  if(c==7){if(ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w){screen=0;shell_toggle(4);desktop_draw();}return 1;}
  if(agent_open){
   if(c==27){shell_close();desktop_draw();}
+  else if(c==11){shell_toggle(2);desktop_draw();}
   else if(c==10||c==13)agent_submit();
   else if(ade_agent_edit(&user_agent,(unsigned char)c))desktop_draw();
   return 1;

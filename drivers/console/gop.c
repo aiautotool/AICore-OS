@@ -46,7 +46,7 @@ static int damage_active;
 /* A bounded pool of retained, kernel-owned window backing stores. */
 #define ADE_LAYER_BUDGET (8u*1024u*1024u)
 typedef struct {uint32_t *pixels;size_t bytes;} WindowLayer;
-static WindowLayer window_layers[3];
+static WindowLayer window_layers[8];
 static size_t layer_bytes;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
@@ -468,7 +468,10 @@ static void window_content(const UefiBoot*h,const AdeWindow*w,unsigned x,unsigne
   panel(h,x,y,ww,hh,active?ADE_PRIMARY:ADE_BORDER,ADE_PANEL);
   rect(h,x+1,y+ADE_TITLE_HEIGHT,ww-2,1,ADE_BORDER);
   unsigned title_width=ww-(ww>=160?3:1)*ADE_CONTROL_WIDTH-24;
-  title_clipped(h,x+12,y+8,title_width,w->id==1?"System Monitor":w->id==2?"Active Model":"AI Assistant");
+  const char *app_title = w->id==1?"System Monitor":w->id==2?"Active Model":w->id==3?"AI Assistant":
+   w->id==10?"AI Chat":w->id==11?"Model Manager":w->id==12?"Files":w->id==13?"Terminal":
+   w->id==14?"Network":w->id==15?"System Settings":w->id==16?"AI API":"About";
+  title_clipped(h,x+12,y+8,title_width,app_title);
   for(int i=ADE_CONTROL_CLOSE;i<=ADE_CONTROL_MINIMIZE;i++){
    int left=ade_control_left((int)ww,(AdeControl)i);if(left<0)continue;
    unsigned bx=x+(unsigned)left+4;
@@ -489,7 +492,15 @@ static void window_content(const UefiBoot*h,const AdeWindow*w,unsigned x,unsigne
   else if(w->id==2){title_clipped(h,x+16,y+52,ww-32,rest_qwen_context()?rest_model_name():"No model loaded");
    title(h,x+16,y+80,rest_chat_ready()?"Chat ready":"Chat unavailable");
    title(h,x+16,y+108,"Open Model Manager to manage");}
-  else {title(h,x+16,y+52,"Welcome to AICore OS");title(h,x+16,y+82,"Open AI Chat to start a native conversation.");title(h,x+16,y+130,rest_chat_ready()?"Model ready for chat":"No model loaded");title(h,x+16,y+184,"S: System   M: Model   W: Welcome");}
+  else if(w->id==3){title(h,x+16,y+52,"Welcome to AICore OS");title(h,x+16,y+82,"Open an app from the launcher.");title(h,x+16,y+130,rest_chat_ready()?"Model ready for chat":"No model loaded");}
+  else if(w->id==10){title(h,x+16,y+52,"Native AI conversation");title(h,x+16,y+84,rest_chat_ready()?"Model ready":"No compatible model loaded");panel(h,x+16,y+116,ww-32,54,ADE_BORDER,ADE_ELEVATED);title(h,x+28,y+134,"Type a message in AI Chat");}
+  else if(w->id==11){title(h,x+16,y+52,rest_qwen_context()?rest_model_name():"No model loaded");title(h,x+16,y+84,rest_chat_ready()?"Status: ready":"Status: unavailable");title(h,x+16,y+116,"Models are discovered from the mounted workspace.");}
+  else if(w->id==12){title(h,x+16,y+52,"Workspace file browser");title(h,x+16,y+84,"Files are read through the authorized workspace boundary.");title(h,x+16,y+116,"Open the window to browse the mounted workspace.");}
+  else if(w->id==13){title(h,x+16,y+52,"AICore Terminal");title(h,x+16,y+84,"Terminal application window");title(h,x+16,y+116,"Use Ctrl+T for the full terminal console.");}
+  else if(w->id==14){title(h,x+16,y+52,network_ready?(net_dhcp_ready()?"Ethernet: connected":"Ethernet: no DHCP"):"Network: offline");title(h,x+16,y+84,"Wi-Fi scanning requires a supported native driver.");title(h,x+16,y+116,"Press Esc to close this application.");}
+  else if(w->id==15){title(h,x+16,y+52,"System Settings");title(h,x+16,y+84,"Display, input and security settings");title(h,x+16,y+116,"Changes are applied by the Native shell.");}
+  else if(w->id==16){title(h,x+16,y+52,"Local API");title(h,x+16,y+84,"API server status: loopback only");title(h,x+16,y+116,"Authentication is required before publishing externally.");}
+  else {title(h,x+16,y+52,"AICore OS 2.0");title(h,x+16,y+84,"Native UEFI AI workspace");title(h,x+16,y+116,"Platform: x86_64 Native");}
 }
 static int layer_release(WindowLayer *l){
  if(!l->pixels)return 1;
@@ -497,13 +508,13 @@ static int layer_release(WindowLayer *l){
  layer_bytes-=l->bytes;*l=(WindowLayer){0};return 1;
 }
 static void layer_collect(void){
- for(unsigned id=1;id<=3;id++){
+  for(unsigned id=1;id<=8;id++){
   int live=0;for(unsigned i=0;i<desktop_windows.count;i++){const AdeWindow*w=&desktop_windows.windows[i];if(w->id==id&&(w->visible||w->minimized)){live=1;break;}}
   if(!live)layer_release(&window_layers[id-1]);
  }
 }
 static int layer_prepare(const UefiBoot*h,const AdeWindow*w,UefiBoot*out){
- if(!kernel_heap_ready()||w->id<1||w->id>3||w->w<=0||w->h<=0)return 0;
+ if(!kernel_heap_ready()||w->id<1||w->id>8||w->w<=0||w->h<=0)return 0;
  uint64_t need=(uint64_t)(unsigned)w->w*(unsigned)w->h*4;
  if(need>ADE_LAYER_BUDGET)return 0;
  WindowLayer*l=&window_layers[w->id-1];size_t bytes=(size_t)((need+4095u)&~4095ULL);
@@ -538,6 +549,7 @@ static void desktop_window_draw(const UefiBoot *h){
 }
 static void desktop_window_open(unsigned id){
  const UefiBoot*h=uefi_boot;int w=id==3?500:340,ht=id==3?240:170;
+ if(id>=10){w=620;ht=410;}
  if(h->width<400||h->height<300)return;
  int x=(int)h->width/2-w/2+(id==2?80:0),y=id==3?92:(int)h->height/2-100+(id==2?55:0);
  if(x+w>(int)h->width)x=(int)h->width-w;
@@ -561,6 +573,10 @@ static void desktop_task_shelf(const UefiBoot *h){
  }
 }
 static void shell_close(void){files_reset();launcher_open=search_open=quick_open=agent_open=0;quick_selected=0;ade_search_reset(&app_search);ade_workflow_cancel(&user_workflow);ade_agent_reset(&user_agent);}
+static unsigned app_window_id(unsigned index){
+ static const unsigned ids[]={10,11,12,13,14,15,16,17};
+ return index<8?ids[index]:3;
+}
 static void shell_toggle(int mode){
  if(!ade_shell_layout(uefi_boot->width,uefi_boot->height).overlay.w)return;
  int already=mode==1?launcher_open&&!search_open:mode==2?search_open:mode==3?quick_open:agent_open;
@@ -569,10 +585,10 @@ static void shell_toggle(int mode){
 }
 static void shell_launch(unsigned index){
  if(index>=ADE_APP_COUNT)return;
- const AdeApp *a=&ade_apps[index];shell_close();
- if(a->window){screen=0;desktop_window_open(a->window);}
- else if(a->page==5){open_terminal();return;}
- else screen=(int)a->page;
+ shell_close();
+ if(index==8){screen=0;desktop_window_open(3);}
+ else if(index>=9){screen=0;desktop_window_open(index-8);}
+ else {screen=0;desktop_window_open(app_window_id(index));}
  desktop_draw();
 }
 static void quick_activate(unsigned i){
@@ -991,7 +1007,7 @@ int gop_key(char c){
  if(screen==3&&c>='1'&&c<='4'){network_tab=c-'1';desktop_draw();return 1;}
  if(screen==2&&(c=='l'||c=='L'||c=='u'||c=='U')){model_command(c=='l'||c=='L');desktop_draw();return 1;}
  if(screen==2&&c>='1'&&c<='4'){model_tab=c-'1';desktop_draw();return 1;}
- if(c=='f'||c=='F'){screen=8;shell_close();desktop_draw();return 1;}
+ if(c=='f'||c=='F'){shell_close();if(screen==0){desktop_window_open(12);}else screen=8;desktop_draw();return 1;}
  if(c>='1'&&c<='6'){screen=c=='6'?6:c-'1';desktop_draw();return 1;}
  if(c=='t'||c=='T'){open_terminal();return 1;}return 1;
 }
@@ -1072,7 +1088,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
     else {static const int pages[]={0,1,2,3,0,4};if(slot<6){shell_close();screen=pages[slot];desktop_draw();}}
     mouse_buttons=buttons;cursor_draw(h);return;
    }
-   if(mouse_x>=18&&mouse_x<155&&mouse_y>=70&&mouse_y<558){unsigned n=((unsigned)mouse_y-70)/61;if(n<8){static const int pages[]={0,1,2,3,4,5,7,6};shell_close();if(pages[n]==5){open_terminal();mouse_buttons=buttons;return;}screen=pages[n];desktop_draw();}mouse_buttons=buttons;cursor_draw(h);return;}   mouse_buttons=buttons;cursor_draw(h);return;
+   if(mouse_x>=18&&mouse_x<155&&mouse_y>=70&&mouse_y<558){unsigned n=((unsigned)mouse_y-70)/61;if(n<8){shell_close();screen=0;if(n==0)desktop_window_open(3);else desktop_window_open(app_window_id(n-1));desktop_draw();}mouse_buttons=buttons;cursor_draw(h);return;}   mouse_buttons=buttons;cursor_draw(h);return;
   }
   unsigned side=h->width>=800?225:135;int selected=-1;
   if(terminal_mode){

@@ -1,7 +1,7 @@
 #ifndef AICORE_DESKTOP_WINDOW_H
 #define AICORE_DESKTOP_WINDOW_H
 #include <stdint.h>
-#define ADE_WINDOW_LIMIT 4
+#define ADE_WINDOW_LIMIT 8
 #include "../ui/widgets.h"
 #define ADE_RESIZE_GRIP 14
 /* Coordinates are logical framebuffer pixels. Window state owns no surface.

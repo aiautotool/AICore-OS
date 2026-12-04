@@ -1,0 +1,2 @@
+# Interaction
+Task lifecycle: draft → plan → permission check → preview → explicit confirmation → execution → success/failure/cancel → audit. Preview exact affected files, data destinations and costs when known. Revalidate scope at execution. Never claim completion without backend evidence. Ctrl+K opens search, Escape dismisses overlays, keyboard focus visible, dock restores windows. Implement true drag/resize and z-order natively. Provider selection is not consent to send data. Prototype is simulated and not a security implementation.

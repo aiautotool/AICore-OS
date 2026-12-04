@@ -1,0 +1,2 @@
+# AICore-OS Design Kit
+Open prototype.html locally in a browser. Copy this folder to design/agent-desktop/ in the repository. Give IMPLEMENTATION_PROMPT.md to Xcode/Codex. This is a reconstructed standalone reference based on the chat demo, not a byte-identical export. Some interactions are simplified (calendar, notification panel, task flows); native drag/resize and real backend are not implemented. No external dependencies or network calls. No native build or repository changes performed.

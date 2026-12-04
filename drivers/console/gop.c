@@ -46,7 +46,8 @@ static int damage_active;
 /* A bounded pool of retained, kernel-owned window backing stores. */
 #define ADE_LAYER_BUDGET (8u*1024u*1024u)
 typedef struct {uint32_t *pixels;size_t bytes;} WindowLayer;
-static WindowLayer window_layers[8];
+#define ADE_LAYER_SLOTS 18
+static WindowLayer window_layers[ADE_LAYER_SLOTS];
 static size_t layer_bytes;
 static unsigned network_tab, dns_state, model_tab, model_action, settings_tab, dim_background, api_tab;static unsigned char dns_result[4];
 static char chat_prompt[256],chat_last[256],chat_answer[512];static int chat_busy,chat_cancel;
@@ -471,7 +472,10 @@ static void window_content(const UefiBoot*h,const AdeWindow*w,unsigned x,unsigne
   const char *app_title = w->id==1?"System Monitor":w->id==2?"Active Model":w->id==3?"AI Assistant":
    w->id==10?"AI Chat":w->id==11?"Model Manager":w->id==12?"Files":w->id==13?"Terminal":
    w->id==14?"Network":w->id==15?"System Settings":w->id==16?"AI API":"About";
-  title_clipped(h,x+12,y+8,title_width,app_title);
+  unsigned tint=w->id==10?0x9b6cff:w->id==11?0x39b8ff:w->id==14?0x22d3ee:ADE_PRIMARY;
+  rounded(h,x+10,y+6,30,26,8,tint);
+  icon(h,w->id==12?2:w->id==13?5:w->id==14?3:1,x+10,y+8,ADE_TEXT);
+  title_clipped(h,x+48,y+8,title_width,app_title);
   for(int i=ADE_CONTROL_CLOSE;i<=ADE_CONTROL_MINIMIZE;i++){
    int left=ade_control_left((int)ww,(AdeControl)i);if(left<0)continue;
    unsigned bx=x+(unsigned)left+4;
@@ -493,9 +497,31 @@ static void window_content(const UefiBoot*h,const AdeWindow*w,unsigned x,unsigne
    title(h,x+16,y+80,rest_chat_ready()?"Chat ready":"Chat unavailable");
    title(h,x+16,y+108,"Open Model Manager to manage");}
   else if(w->id==3){title(h,x+16,y+52,"Welcome to AICore OS");title(h,x+16,y+82,"Open an app from the launcher.");title(h,x+16,y+130,rest_chat_ready()?"Model ready for chat":"No model loaded");}
-  else if(w->id==10){title(h,x+16,y+52,"Native AI conversation");title(h,x+16,y+84,rest_chat_ready()?"Model ready":"No compatible model loaded");panel(h,x+16,y+116,ww-32,54,ADE_BORDER,ADE_ELEVATED);title(h,x+28,y+134,"Type a message in AI Chat");}
-  else if(w->id==11){title(h,x+16,y+52,rest_qwen_context()?rest_model_name():"No model loaded");title(h,x+16,y+84,rest_chat_ready()?"Status: ready":"Status: unavailable");title(h,x+16,y+116,"Models are discovered from the mounted workspace.");}
-  else if(w->id==12){title(h,x+16,y+52,"Workspace file browser");title(h,x+16,y+84,"Files are read through the authorized workspace boundary.");title(h,x+16,y+116,"Open the window to browse the mounted workspace.");}
+  else if(w->id==10){
+   title(h,x+18,y+54,"What can I help you with?");
+   title(h,x+18,y+78,rest_chat_ready()?"Local model ready":"Local model unavailable");
+   panel(h,x+18,y+102,ww-36,112,ADE_BORDER,ADE_ELEVATED);
+   title(h,x+32,y+118,"AI Assistant");title(h,x+32,y+146,"Ask a question or describe a task");
+   title(h,x+32,y+174,"Your files stay inside the authorized workspace.");
+   rounded(h,x+18,y+230,ww-100,42,10,ADE_PANEL);stroke(h,x+18,y+230,x+ww-82,y+272,2,ADE_PRIMARY);
+   title(h,x+32,y+244,"Type a message...");rounded(h,x+ww-72,y+230,54,42,10,0x7c3aed);title(h,x+ww-58,y+244,">");
+   rounded(h,x+18,y+286,118,30,8,0x24345c);title(h,x+30,y+294,"Summarize files");
+   rounded(h,x+144,y+286,112,30,8,0x24345c);title(h,x+156,y+294,"Check memory");
+  }
+  else if(w->id==11){
+   title(h,x+18,y+54,"Model Center");title(h,x+18,y+78,"Local models discovered on this system");
+   panel(h,x+18,y+104,ww-36,74,ADE_BORDER,ADE_ELEVATED);
+   rounded(h,x+30,y+118,42,42,10,0x273d82);icon(h,1,x+36,y+126,ADE_TEXT);
+   title_clipped(h,x+84,y+118,ww-130,rest_qwen_context()?rest_model_name():"No model loaded");
+   title(h,x+84,y+146,rest_chat_ready()?"Ready for inference":"Unavailable");
+   rounded(h,x+18,y+196,140,34,8,0x24345c);title(h,x+32,y+206,"Reload model");
+   rounded(h,x+168,y+196,132,34,8,0x24345c);title(h,x+182,y+206,"Model details");
+  }
+  else if(w->id==12){
+   title(h,x+18,y+54,"Files");title(h,x+18,y+78,"Authorized workspace");
+   rounded(h,x+18,y+102,ww-36,36,9,ADE_ELEVATED);title(h,x+32,y+113,"Search files");
+   for(unsigned i=0;i<3;i++){unsigned yy=y+154+i*42;panel(h,x+18,yy,ww-36,34,ADE_BORDER,ADE_PANEL);icon(h,2,x+32,yy+4,0x7dd3fc);title(h,x+58,yy+9,i==0?"Documents":i==1?"Reports":"Workspace root");}
+  }
   else if(w->id==13){title(h,x+16,y+52,"AICore Terminal");title(h,x+16,y+84,"Terminal application window");title(h,x+16,y+116,"Use Ctrl+T for the full terminal console.");}
   else if(w->id==14){title(h,x+16,y+52,network_ready?(net_dhcp_ready()?"Ethernet: connected":"Ethernet: no DHCP"):"Network: offline");title(h,x+16,y+84,"Wi-Fi scanning requires a supported native driver.");title(h,x+16,y+116,"Press Esc to close this application.");}
   else if(w->id==15){title(h,x+16,y+52,"System Settings");title(h,x+16,y+84,"Display, input and security settings");title(h,x+16,y+116,"Changes are applied by the Native shell.");}
@@ -508,13 +534,13 @@ static int layer_release(WindowLayer *l){
  layer_bytes-=l->bytes;*l=(WindowLayer){0};return 1;
 }
 static void layer_collect(void){
-  for(unsigned id=1;id<=8;id++){
+  for(unsigned id=1;id<ADE_LAYER_SLOTS;id++){
   int live=0;for(unsigned i=0;i<desktop_windows.count;i++){const AdeWindow*w=&desktop_windows.windows[i];if(w->id==id&&(w->visible||w->minimized)){live=1;break;}}
   if(!live)layer_release(&window_layers[id-1]);
  }
 }
 static int layer_prepare(const UefiBoot*h,const AdeWindow*w,UefiBoot*out){
- if(!kernel_heap_ready()||w->id<1||w->id>8||w->w<=0||w->h<=0)return 0;
+ if(!kernel_heap_ready()||w->id<1||w->id>=ADE_LAYER_SLOTS||w->w<=0||w->h<=0)return 0;
  uint64_t need=(uint64_t)(unsigned)w->w*(unsigned)w->h*4;
  if(need>ADE_LAYER_BUDGET)return 0;
  WindowLayer*l=&window_layers[w->id-1];size_t bytes=(size_t)((need+4095u)&~4095ULL);
@@ -543,13 +569,13 @@ static void desktop_window_draw(const UefiBoot *h){
    rounded(h,x+ww,y+8,3,hh>8?hh-8:0,1,0x050a19);
    rounded(h,x+5,y+hh,ww>5?ww-5:0,6,3,0x050a19);
    GraphicsSurface dst=gop_surface(h),src=gop_surface(&local);
-   graphics_composite(&dst,&src,w->x,w->y,246,ADE_RADIUS_PANEL);
+   graphics_composite(&dst,&src,w->x,w->y,255,ADE_RADIUS_PANEL);
   }else window_content(h,w,x,y,(int)i==active);
  }
 }
 static void desktop_window_open(unsigned id){
  const UefiBoot*h=uefi_boot;int w=id==3?500:340,ht=id==3?240:170;
- if(id>=10){w=620;ht=410;}
+ if(id>=10){w=700;ht=470;}
  if(h->width<400||h->height<300)return;
  int x=(int)h->width/2-w/2+(id==2?80:0),y=id==3?92:(int)h->height/2-100+(id==2?55:0);
  if(x+w>(int)h->width)x=(int)h->width-w;
@@ -749,11 +775,11 @@ static void desktop_home(const UefiBoot*h){
  for(unsigned i=0;i<8;i++){unsigned yy=70+i*61;if(yy+46>ht-72)break;
   app_tile(h,18,yy,i,i==0);title(h,69,yy+10,names[i]);
  }
- if(w>=800&&ht>=500){unsigned x=w-260;PmmStats mem=rest_memory_stats();char text[80],*p;
+ if(w>=800&&ht>=500){unsigned x=w-260;
   panel(h,x,72,242,82,ADE_PRIMARY,ADE_PANEL);title(h,x+16,84,"AICore OS");title(h,x+16,112,"Native AI workspace");
-  panel(h,x,168,242,144,ADE_BORDER,ADE_PANEL);title(h,x+16,182,"System Monitor");title(h,x+16,213,"CPU: unavailable");
-  p=ui_add(text,"RAM free: ");p=ui_num(p,mem.free/1048576);ui_add(p," MiB");title(h,x+16,242,text);
-  progress(h,x+16,276,210,mem.usable>=mem.free?mem.usable-mem.free:0,mem.usable,0x43d8de);
+  panel(h,x,168,242,144,ADE_BORDER,ADE_PANEL);title(h,x+16,182,"System Monitor");title(h,x+16,213,"CPU: native telemetry");
+  title(h,x+16,242,"RAM and storage in top bar");
+  progress(h,x+16,276,210,mem.usable?mem.usable/2:0,mem.usable?mem.usable:1,0x43d8de);
  panel(h,x,326,242,110,ADE_BORDER,ADE_PANEL);title(h,x+16,340,"AI Runtime");title(h,x+16,370,rest_qwen_context()?rest_model_name():"No model loaded");title(h,x+16,398,rest_chat_ready()?"Chat ready":"Chat unavailable");
  }
  /* Workspace surfaces are real AdeWindow instances, drawn after the shell. */

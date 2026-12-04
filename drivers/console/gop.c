@@ -779,7 +779,8 @@ static void desktop_home(const UefiBoot*h){
   panel(h,x,72,242,82,ADE_PRIMARY,ADE_PANEL);title(h,x+16,84,"AICore OS");title(h,x+16,112,"Native AI workspace");
   panel(h,x,168,242,144,ADE_BORDER,ADE_PANEL);title(h,x+16,182,"System Monitor");title(h,x+16,213,"CPU: native telemetry");
   title(h,x+16,242,"RAM and storage in top bar");
-  progress(h,x+16,276,210,mem.usable?mem.usable/2:0,mem.usable?mem.usable:1,0x43d8de);
+  PmmStats mem=rest_memory_stats();
+  progress(h,x+16,276,210,mem.usable>=mem.free?mem.usable-mem.free:0,mem.usable?mem.usable:1,0x43d8de);
  panel(h,x,326,242,110,ADE_BORDER,ADE_PANEL);title(h,x+16,340,"AI Runtime");title(h,x+16,370,rest_qwen_context()?rest_model_name():"No model loaded");title(h,x+16,398,rest_chat_ready()?"Chat ready":"Chat unavailable");
  }
  /* Workspace surfaces are real AdeWindow instances, drawn after the shell. */

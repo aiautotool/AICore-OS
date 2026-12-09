@@ -612,7 +612,9 @@ static void shell_toggle(int mode){
 static void shell_launch(unsigned index){
  if(index>=ADE_APP_COUNT)return;
  shell_close();
- if(index==8){screen=0;desktop_window_open(3);}
+ /* Files uses the functional catalog/workspace page until its window has a real backend. */
+ if(index==2){screen=8;}
+ else if(index==8){screen=0;desktop_window_open(3);}
  else if(index>=9){screen=0;desktop_window_open(index-8);}
  else {screen=0;desktop_window_open(app_window_id(index));}
  desktop_draw();
@@ -1034,7 +1036,7 @@ int gop_key(char c){
  if(screen==3&&c>='1'&&c<='4'){network_tab=c-'1';desktop_draw();return 1;}
  if(screen==2&&(c=='l'||c=='L'||c=='u'||c=='U')){model_command(c=='l'||c=='L');desktop_draw();return 1;}
  if(screen==2&&c>='1'&&c<='4'){model_tab=c-'1';desktop_draw();return 1;}
- if(c=='f'||c=='F'){shell_close();if(screen==0){desktop_window_open(12);}else screen=8;desktop_draw();return 1;}
+ if(c=='f'||c=='F'){shell_launch(2);return 1;}
  if(c>='1'&&c<='6'){screen=c=='6'?6:c-'1';desktop_draw();return 1;}
  if(c=='t'||c=='T'){open_terminal();return 1;}return 1;
 }
@@ -1115,7 +1117,7 @@ void gop_mouse(int dx,int dy,unsigned buttons){
     else {static const int pages[]={0,1,2,3,0,4};if(slot<6){shell_close();screen=pages[slot];desktop_draw();}}
     mouse_buttons=buttons;cursor_draw(h);return;
    }
-   if(mouse_x>=18&&mouse_x<155&&mouse_y>=70&&mouse_y<558){unsigned n=((unsigned)mouse_y-70)/61;if(n<8){shell_close();screen=0;if(n==0)desktop_window_open(3);else desktop_window_open(app_window_id(n-1));desktop_draw();}mouse_buttons=buttons;cursor_draw(h);return;}   mouse_buttons=buttons;cursor_draw(h);return;
+   if(mouse_x>=18&&mouse_x<155&&mouse_y>=70&&mouse_y<558){unsigned n=((unsigned)mouse_y-70)/61;if(n<8){shell_close();screen=0;if(n==0){desktop_window_open(3);desktop_draw();}else shell_launch(n-1);}mouse_buttons=buttons;cursor_draw(h);return;}   mouse_buttons=buttons;cursor_draw(h);return;
   }
   unsigned side=h->width>=800?225:135;int selected=-1;
   if(terminal_mode){

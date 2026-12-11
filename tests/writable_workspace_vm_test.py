@@ -44,9 +44,14 @@ with tempfile.TemporaryDirectory() as td:
                     def hmp(c):
                         mon.sendall((c+'\n').encode());time.sleep(.35);return mon.recv(65536)
                     time.sleep(3)
-                    for key in ('f','w',*keys):
+                    for index,key in enumerate(('f','w',*keys)):
                         hmp('sendkey '+key)
-                        if key in ('ctrl-s','ret'):time.sleep(1)
+                        if key in ('ctrl-s','ret') or key=='t':
+                            time.sleep(1)
+                            if run=='reopen':
+                                checkpoint=ROOT/f'build/uefi-gui-writable-{run}-{index:02d}.ppm'
+                                hmp('screendump '+str(checkpoint))
+                                print(f'workspace checkpoint {index}: {key}: {records(disk)!r}',flush=True)
                     p=ROOT/f'build/uefi-gui-writable-{run}.ppm';hmp('screendump '+str(p));assert p.is_file()
             finally:
                 proc.terminate()

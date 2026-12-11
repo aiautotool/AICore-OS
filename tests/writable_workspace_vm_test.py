@@ -45,13 +45,20 @@ with tempfile.TemporaryDirectory() as td:
                         mon.sendall((c+'\n').encode());time.sleep(.35);return mon.recv(65536)
                     time.sleep(3)
                     for index,key in enumerate(('f','w',*keys)):
-                        hmp('sendkey '+key)
+                        hmp('sendkey '+key+' 100')
+                        # HMP acknowledges scheduling, not guest consumption. Allow
+                        # key release and a full software framebuffer redraw before
+                        # the next event (especially consecutive identical keys).
+                        time.sleep(.65)
                         if key in ('ctrl-s','ret') or key=='t':
                             time.sleep(1)
                             if run=='reopen':
                                 checkpoint=ROOT/f'build/uefi-gui-writable-{run}-{index:02d}.ppm'
                                 hmp('screendump '+str(checkpoint))
                                 print(f'workspace checkpoint {index}: {key}: {records(disk)!r}',flush=True)
+                                expected={10:3,19:4,25:5,27:6,30:7}.get(index)
+                                if expected is not None:
+                                    assert records(disk)[0]==expected, (index,key,records(disk))
                     p=ROOT/f'build/uefi-gui-writable-{run}.ppm';hmp('screendump '+str(p));assert p.is_file()
             finally:
                 proc.terminate()

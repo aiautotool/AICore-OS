@@ -35,6 +35,21 @@ jobs:
         run: |
           python3 tests/uefi_vm_test.py --cores 6 --sparse-apic
           cp build/uefi-boot.log build/uefi-six-model.log
+      - name: Package and boot exact offline release candidate
+        run: |
+          mkdir -p build/release
+          make usb-image-empty USB_IMAGE=build/release/aicore-uefi.img
+          python3 tests/uefi_vm_test.py --empty --cores 4 --image build/release/aicore-uefi.img
+          cp RUN-BARE-METAL.md build/release/
+          cd build/release
+          sha256sum aicore-uefi.img > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aicore-uefi-offline-candidate
+          path: build/release/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

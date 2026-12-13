@@ -7,6 +7,7 @@ from uefi_usb import build
 from auto_vm_bench import request
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--empty', action='store_true', help='boot without a model or network')
+parser.add_argument('--image', type=Path, help='boot an existing model-free release image')
 parser.add_argument('--cores', type=int, choices=range(1,9), default=1)
 parser.add_argument('--sparse-apic', action='store_true', help='use six CPUs with non-contiguous APIC IDs')
 parser.add_argument('--dns', action='store_true', help='also resolve a public hostname (requires host Internet)')
@@ -14,6 +15,7 @@ parser.add_argument('--gui-screenshots', action='store_true', help='capture Home
 parser.add_argument('--firmware-code', type=Path)
 parser.add_argument('--firmware-vars', type=Path)
 a=parser.parse_args()
+if a.image and (not a.empty or not a.image.is_file()): parser.error('--image requires --empty and an existing file')
 if a.empty and a.dns: parser.error('--dns cannot be used with --empty')
 if a.sparse_apic and a.cores!=6: parser.error('--sparse-apic requires --cores 6')
 qemu=shutil.which('qemu-system-x86_64');assert qemu,'QEMU required'
@@ -30,7 +32,8 @@ assert code.is_file() and vars.is_file(),'firmware files do not exist'
 empty=a.empty
 with tempfile.TemporaryDirectory() as td:
  d=Path(td);img=d/'usb.img';v=d/'vars.fd';shutil.copyfile(vars,v)
- build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,None if empty else 'build/qwen3-chat-fixture.gguf',not empty)
+ if a.image: img=a.image.resolve()
+ else: build('build/uefi/BOOTX64.EFI','build/uefi/kernel.elf',img,None if empty else 'build/qwen3-chat-fixture.gguf',not empty)
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
  log=Path('build/uefi-empty.log' if empty else 'build/uefi-boot.log')
  cmd=[qemu,'-machine','q35','-accel','tcg,thread=multi','-cpu','max','-m','256M','-smp','6,sockets=2,cores=3,threads=1' if a.sparse_apic else str(a.cores),'-drive',f'if=pflash,format=raw,readonly=on,file={code}','-drive',f'if=pflash,format=raw,file={v}','-device','qemu-xhci,id=xhci','-drive',f'if=none,id=usbdisk,format=raw,file={img},snapshot=on','-device','usb-storage,drive=usbdisk,bus=xhci.0,bootindex=1','-netdev',f'user,id=n,hostfwd=tcp:127.0.0.1:{port}-10.0.2.15:8080','-device','rtl8139,netdev=n,mac=52:54:00:12:34:56','-display','none','-serial','stdio','-monitor','none','-no-reboot']

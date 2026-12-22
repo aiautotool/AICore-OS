@@ -175,9 +175,13 @@ int ade_engine_execute(AdeAgentEngine *e) {
     AdeToolCall write_call = {ADE_TOOL_WRITE_REPORT, ""};
     snprintf(write_call.path, sizeof write_call.path, "%s", e->report);
     if (!ade_tools_execute(&e->tools, &write_call, e->capabilities, e)) { e->state = ADE_ENGINE_FAILED; audit(e, "write_denied", e->report, "tool_capability_or_workspace"); persist(e); return 0; }
-    FILE *out = fopen(e->report, "w");
+    /* Never replace an existing report or follow a final-component symlink. */
+    int report_fd = open(e->report, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    FILE *out = report_fd < 0 ? 0 : fdopen(report_fd, "w");
+    if (report_fd >= 0 && !out) close(report_fd);
     if (!out || fwrite(report, 1u, (size_t)used, out) != (size_t)used) { if (out) fclose(out); e->state = ADE_ENGINE_FAILED; audit(e, "report_failed", e->report, "write_error"); persist(e); return 0; }
-    fclose(out); e->state = ADE_ENGINE_COMPLETED; audit(e, "report_written", e->report, "local_artifact"); persist(e); return 1;
+    if (fclose(out) != 0) { e->state = ADE_ENGINE_FAILED; audit(e, "report_failed", 0, "close_error"); persist(e); return 0; }
+    e->state = ADE_ENGINE_COMPLETED; audit(e, "report_written", e->report, "local_artifact"); persist(e); return 1;
 }
 
 void ade_engine_cancel(AdeAgentEngine *e) { if (e) e->cancel_requested = 1; }

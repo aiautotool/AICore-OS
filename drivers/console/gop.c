@@ -673,7 +673,7 @@ static void agent_overlay_draw(const UefiBoot*h,AdeShellRect r){
   title_clipped(h,r.x+26,r.y+235,r.w-52,user_workflow.steps[1]==ADE_AGENT_FILES?(user_workflow.next==1?"> 2. Mở tệp":"2. Mở tệp"):(user_workflow.next==1?"> 2. Mở cài đặt":"2. Mở cài đặt"));
  }else{
  title(h,r.x+26,r.y+208,user_agent.pending==ADE_AGENT_NONE?(last_agent_status?ade_broker_status(last_agent_status):"Preview your request with Enter"):ade_agent_label(user_agent.pending));
- title_clipped(h,r.x+26,r.y+235,r.w-52,user_agent.pending==ADE_AGENT_UNSUPPORTED?"Try a suggested action or ask AI explicitly.":user_agent.pending==ADE_AGENT_NONE?"Local actions only. Nothing runs without approval.":!(user_broker.allowed&ade_broker_scope(user_agent.pending))?"Blocked by AI Privacy permissions":"Confirm with Enter or click Apply");
+ title_clipped(h,r.x+26,r.y+235,r.w-52,user_agent.pending==ADE_AGENT_UNSUPPORTED?"Try a suggested action or ask AI explicitly.":user_agent.pending==ADE_AGENT_NONE?"Local actions only. Nothing runs without approval.":!(user_broker.allowed&ade_broker_scope(user_agent.pending))?"Enable scope in Settings > AI Privacy":"Confirm with Enter or click Apply");
  }
  panel(h,r.x+16,r.y+278,132,36,ADE_PRIMARY,ADE_ELEVATED);title_clipped(h,r.x+28,r.y+285,108,user_workflow.count?(!ade_workflow_allowed(&user_workflow,&user_broker)?"Bị chặn":user_workflow.next?"Duyệt bước 2":"Duyệt bước 1"):user_agent.pending?"Xác nhận":"Xem trước");
  panel(h,r.x+158,r.y+278,110,36,ADE_BORDER,ADE_ELEVATED);title(h,r.x+170,r.y+285,"Xóa");

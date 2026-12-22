@@ -5,7 +5,7 @@ Last updated: 2026-12-03. This file tracks the local development state; it does 
 ## Dual-platform program (current)
 
 - **Active branch:** `ade/window-controls-2.0`.
-- **Baseline:** branch `2.0`, commit `f8d077d` (with the previously pushed desktop screenshot update `0f8532b`).
+- **Baseline:** branch `2.0`, commit `78ca54ad` (verified merge base 2026-12-22).
 - **Current milestone:** Milestone 1 — Dual Platform Foundation.
 - **Implemented:** a small platform abstraction contract in `platform/platform.h`, a Linux adapter using POSIX monotonic time and `/proc/meminfo`, and a freestanding Native adapter using the existing firmware/TSC path. The Linux target and Native adapter compile independently; no Native kernel path was replaced.
 - **Acceptance evidence:** `make dual-platform-test linux-target` passes on the development host; `python3 tests/uefi_vm_test.py --empty --cores 4` passes the existing Native UEFI regression. The Linux memory probe reports unavailable on macOS because `/proc/meminfo` is Linux-only; this is an explicit capability result, not sample data.
@@ -14,7 +14,9 @@ Last updated: 2026-12-03. This file tracks the local development state; it does 
 - **Agent Foundation increment:** `desktop/agent/engine.[ch]` provides a hosted Linux execution boundary: typed read/report plans, deny-by-default capabilities, workspace path enforcement, real text/CSV/JSON/Markdown reads, report creation, atomic state persistence, cooperative cancellation and append-only redacted JSONL audit events. `make agent-engine-test` exercises the complete flow with actual temporary files and an unauthorized execution attempt.
 - **Routing/tool increment:** `desktop/agent/tool_registry.[ch]` is now used by the engine for typed capability-gated calls. `ai/provider/router.[ch]` adds local-first privacy routing; sensitive data cannot route remote, and public data requires explicit cloud consent plus configuration. `make tool-router-test` covers both boundaries.
 
-- **Active branch:** `v1.3-hardware-foundation`.
+## Historical foundation record (not active baseline)
+
+- **Historical branch:** `v1.3-hardware-foundation`.
 - **Approved baseline:** `6bbbe2f203ed56d4b860ece9b63a8036f727fe02` (explicitly named by owner). Remote branch matched after explicit fetch on 2026-12-02; working tree was clean.
 - **Last verified runtime commit:** `602c0c4` (incremental x86/ARM64 builds and QEMU regressions; the previous clean isolated x86 build was at `6bbbe2f`). Bit-for-bit reproducibility remains unverified.
 - **Latest engineering commit before this state update:** `602c0c4` (software graphics surface extraction; hosted CI unverified).
@@ -28,6 +30,12 @@ Last updated: 2026-12-03. This file tracks the local development state; it does 
 - **Branch coordination:** configured `origin.fetch` originally covered only main/v1.1. Explicitly fetched baseline and `v1.2-polish`; the latter was `76e980d` with newer divergent PCI BAR/xHCI work. Read-only BAR/xHCI validation was manually ported with tests and attribution. Config transactions are now serialized, but the BAR sizing/probe code was deliberately not imported because ownership/quiescence are not enforced. Do not overwrite or merge remaining work automatically.
 - **Architecture decisions:** retain current freestanding architecture and optional model, use QEMU-only ACPI SMP guard, document absent isolation rather than presenting modules as user services. [ADR 0001](docs/adr/0001-pci-resource-validation.md) limits PCI resource work to pure validation until ownership, quiescence and serialization exist. [ADR 0002](docs/adr/0002-pci-configuration-lock.md) describes serialized PCI config; [ADR 0003](docs/adr/0003-device-ownership-plan.md) describes a proposed ownership/quiescence lifecycle; only a standalone software reservation primitive is implemented, and drivers do not use it. CI exercises existing behavior without claiming physical support.
 - **Next action:** design driver integration and implement and test device quiescence, then build safe xHCI MMIO mapping and verify reproducible builds. Continue user-mode/scheduler design in dependency order; do not expose guest API publicly.
+
+## Secure agent release gate (2026-12-22)
+
+- Native broker starts with no granted scopes; user grants individual scopes in Settings > AI Privacy. Hosted engine remains separate.
+- Added default-denial host and UEFI interaction assertions; existing explicit approval, revocation and workflow assertions retained. New CI results pending.
+- Remaining release gates: hosted engine path race and report overwrite audit, native Files window integration, real local model benchmarks, multi-resolution framebuffer review, bootable image and checksum.
 
 ## Reproducible local evidence
 

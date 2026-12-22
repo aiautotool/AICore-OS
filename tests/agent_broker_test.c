@@ -17,6 +17,13 @@ static void workflow_tests(void){
  ade_broker_init(&broker);
  assert(ade_agent_insert_utf8(&agent,"Làm tối hình nền và mở tệp"));
  assert(ade_workflow_preview(&w,&agent)&&w.count==2&&w.next==0);
+ assert(!ade_workflow_allowed(&w,&broker));
+ assert(ade_workflow_step(&w,&broker,&agent,workflow_dispatch,0)==ADE_BROKER_DENIED&&!seen_count);
+ assert(ade_broker_set_scope(&broker,&agent,ADE_SCOPE_APPEARANCE,1));
+ assert(ade_broker_set_scope(&broker,&agent,ADE_SCOPE_FILES,1));
+ assert(ade_broker_set_scope(&broker,&agent,ADE_SCOPE_SETTINGS,1));
+ assert(ade_agent_insert_utf8(&agent,"Làm tối hình nền và mở tệp"));
+ assert(ade_workflow_preview(&w,&agent));
  assert(ade_workflow_allowed(&w,&broker));
  assert(ade_workflow_step(&w,&broker,&agent,workflow_dispatch,0)==ADE_BROKER_OK);
  assert(seen_count==1&&seen[0]==ADE_AGENT_DIM&&w.next==1);
@@ -43,6 +50,9 @@ static void workflow_tests(void){
 int main(void){
  workflow_tests();
  ade_broker_init(&b);AdeAudit audit;
+ assert(b.allowed==0);
+ preview();assert(ade_broker_execute(&b,&a,dispatch,0)==ADE_BROKER_DENIED&&!calls);
+ ade_broker_init(&b);
  assert(!ade_broker_recent(&b,0,&audit));
  assert(ade_broker_execute(&b,&a,dispatch,0)==ADE_BROKER_INVALID&&!calls);
  preview();assert(ade_broker_set_scope(&b,&a,ADE_SCOPE_FILES,0));assert(!a.pending&&!a.length);

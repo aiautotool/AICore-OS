@@ -1,5 +1,5 @@
 #include "broker.h"
-void ade_broker_init(AdeBroker *b){if(b)*b=(AdeBroker){.allowed=ADE_SCOPE_ALL};}
+void ade_broker_init(AdeBroker *b){if(b)*b=(AdeBroker){.allowed=0};}
 unsigned ade_broker_scope(AdeAgentAction action){
  switch(action){
  case ADE_AGENT_FILES:return ADE_SCOPE_FILES;

@@ -136,6 +136,15 @@ with tempfile.TemporaryDirectory() as td:
     assert (qw,qh)==(mw,mh) and pixel(quick,5,qh-8)!=pixel(dimmed,5,qh-8),'quick settings did not change wallpaper'
     hmp('sendkey ret');hmp('sendkey esc')
     print('PASS Quick Settings keyboard activation changes real wallpaper')
+    # New sessions deny all agent scopes until explicitly granted.
+    hmp('sendkey ctrl-g');time.sleep(1)
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1);hmp('sendkey ret');time.sleep(1)
+    initial_denied=(ROOT/'build/uefi-gui-assistant-default-denied.ppm').resolve();hmp('screendump '+str(initial_denied))
+    iw,ih,ip=ppm(initial_denied);assert (iw,ih)==(dw,dh) and ip[54*iw*3:]!=dp[54*dw*3:],'default scope allowed Files'
+    hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(1)
+    hmp('sendkey f');time.sleep(1);hmp('sendkey w');time.sleep(1)
+    hmp('sendkey esc');time.sleep(1)
     hmp('sendkey ctrl-g');time.sleep(1)
     assistant=(ROOT/'build/uefi-gui-assistant.ppm').resolve();hmp('screendump '+str(assistant))
     for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)

@@ -48,7 +48,7 @@ make all uefi gguf-chat-test
 make usb-image
 ```
 
-`make usb-image` tải model Qwen3 0.6B về **máy build** nếu chưa có, kiểm tra kích thước và SHA-256, sau đó tạo `build/aicore-uefi.img`. Model không tự tải trong OS. Để khởi động offline không có model, dùng `make usb-image-empty`. Cả hai lệnh yêu cầu đường dẫn output chưa tồn tại; đổi tên bằng `USB_IMAGE=build/ten-moi.img` khi build lại.
+`make usb-image` tạo `build/aicore-uefi.img` không kèm model, không cần mạng khi tạo image hoặc khởi động. Để kèm Qwen3 0.6B, dùng `make usb-image-with-model`: model được tải về **máy build** nếu chưa có và kiểm tra kích thước, SHA-256. Có thể chỉ định model sẵn có bằng `make usb-image MODEL=/duong-dan/model.gguf`. OS chưa tự tải model. Các lệnh yêu cầu đường dẫn output chưa tồn tại; đổi tên bằng `USB_IMAGE=build/ten-moi.img` khi build lại.
 
 Ví dụ QEMU với OVMF 4 MiB trên Ubuntu; điều chỉnh đường dẫn firmware nếu bản phân phối dùng tên khác:
 
@@ -94,3 +94,7 @@ make gguf-q4k-bench
 ```
 
 `uefi_vm_test.py` cần QEMU và OVMF; ảnh tạo trong `build/` cần được xem trực tiếp để đánh giá giao diện. Các benchmark tổng hợp và QEMU TCG không đại diện cho hiệu năng CPU x86 vật lý. Xem thêm [GGUF](RUN-GGUF.md), [mạng](RUN-NET.md) và [lưu trữ](RUN-STORAGE.md).
+
+## Kiến trúc và trạng thái phát triển
+
+Xem [kiến trúc hiện tại](docs/architecture/SYSTEM_ARCHITECTURE.md), [ma trận chức năng](docs/roadmap/FEATURE_MATRIX.md), [lộ trình](docs/roadmap/MASTER_ROADMAP.md) và [trạng thái phiên phát triển](PROJECT_STATE.md). Các kết quả QEMU không thay thế kiểm thử phần cứng thật.

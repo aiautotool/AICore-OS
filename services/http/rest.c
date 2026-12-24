@@ -108,11 +108,9 @@ int tiny=eq(path,"/v1/completions"),qw=eq(path,"/v1/token-completions"),chat=eq(
 static int headers(void){unsigned pos=0,cl=0,seen=0;while(pos+1<header&&!(req[pos]=='\r'&&req[pos+1]=='\n'))pos++;pos+=2;while(pos+2<header){unsigned s=pos;while(pos+1<header&&!(req[pos]=='\r'&&req[pos+1]=='\n'))pos++;if(pos==s)break;unsigned n=pos-s;if(n>=18&&ci(req+s,"Transfer-Encoding:",18)){err(501,"chunked requests unsupported");return 0;}if(n>=7&&ci(req+s,"Expect:",7)){err(501,"Expect unsupported");return 0;}if(n>=15&&ci(req+s,"Content-Length:",15)){const char*p=req+s+15;if(seen++||!integer(&p,&cl)){err(400,"invalid Content-Length");return 0;}while(*p==' '||*p=='\t')p++;if(p!=req+pos){err(400,"invalid Content-Length");return 0;}}pos+=2;}if(cl>LIMIT-header-1){err(413,"request too large");return 0;}needed=header+cl;return 1;}
 void rest_reset(void){used=header=needed=0;}
 void rest_init(void){
+network_access=0; /* deny network HTTP by default on every architecture */
 #ifndef __aarch64__
-network_access=!uefi_boot; /* legacy BIOS dev path; consumer UEFI denied by default */
 if(!uefi_boot){ob(UART+1,0);ob(UART+3,0x80);ob(UART,1);ob(UART+1,0);ob(UART+3,3);ob(UART+2,0xc7);ob(UART+4,0x0b);}
-#else
-network_access=1; /* legacy ARM development path */
 #endif
 rest_reset();}
 static void feed(char c){do{if(!c){err(400,"NUL byte");rest_reset();continue;}if(used>=LIMIT-1){err(413,"request too large");rest_reset();continue;}req[used++]=c;req[used]=0;if(!header&&used>=4&&eqn(req+used-4,"\r\n\r\n",4)){header=used;if(!headers()){rest_reset();continue;}}if(header&&used==needed){dispatch();rest_reset();}}while(0);}

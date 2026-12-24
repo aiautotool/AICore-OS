@@ -22,11 +22,22 @@ def check(model, expected, label):
  assert not any('loader,file=' in v for v in cmd)
  log=Path('build')/f'gguf-{a.arch}-{label}.log'
  with log.open('wb') as f:
-  proc=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+  proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=f,stderr=subprocess.STDOUT)
   try:
    deadline=time.monotonic()+(600 if a.model else 90)
-   while 'Native TCP HTTP ready' not in log.read_text(errors='replace'):
+   while 'ai> ' not in log.read_text(errors='replace'):
     if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('guest boot timeout')
+    time.sleep(.1)
+   # Development HTTP is disabled on every architecture until local opt-in.
+   c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+   try:
+    c.request('GET','/health');res=c.getresponse();body=res.read()
+    assert res.status==403 and b'disabled' in body,(res.status,body)
+   finally:c.close()
+   proc.stdin.write(b'httpdev enable\r');proc.stdin.flush()
+   deadline=time.monotonic()+15
+   while 'Development HTTP enabled; unauthenticated' not in log.read_text(errors='replace'):
+    if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('console opt-in timeout')
     time.sleep(.1)
    h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['qwen_loaded'] and h['transport']=='native-tcp' and h['workers']==a.cores,h
    m,_,_=request(port,'/system/model',timeout=20);assert m['format']=='gguf' and m['context'],m
@@ -66,6 +77,16 @@ def check(model, expected, label):
     chat,_,_=request(port,'/v1/chat/completions',msg,timeout=60);assert chat['choices'][0]['message']['content']=='AAAA',chat
     print('PASS native GGUF unload releases PMM allocations, reload from same disk and chat')
    print(f'PASS {a.arch} {label}: native GGUF disk + TCP token inference, {r["tokens"]}'+(' matches reference' if expected is not None else ' (no parity reference supplied)'))
+   proc.stdin.write(b'httpdev disable\r');proc.stdin.flush()
+   deadline=time.monotonic()+15
+   while 'Development HTTP disabled.' not in log.read_text(errors='replace'):
+    if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('console opt-out timeout')
+    time.sleep(.1)
+   c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+   try:
+    c.request('GET','/health');res=c.getresponse();body=res.read()
+    assert res.status==403 and b'disabled' in body,(res.status,body)
+   finally:c.close()
   finally:
    proc.terminate()
    try:proc.wait(timeout=5)

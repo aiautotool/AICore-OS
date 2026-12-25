@@ -6,17 +6,24 @@ AICore OS là hệ điều hành AI đang phát triển, với kernel freestandi
 
 ## Giao diện native
 
-Ảnh được chụp trực tiếp từ QEMU/OVMF, kernel x86-64 UEFI, RAM 2 GiB và Qwen3 0.6B GGUF. Ethernet trong ảnh là card RTL8139 giả lập. Các mục chưa hỗ trợ được hiển thị rõ trên giao diện.
+Ảnh dưới đây được chụp trực tiếp từ QEMU/OVMF sau khi boot nhánh
+`ade/window-controls-2.0`, với kernel x86-64 UEFI, 4 vCPU và RAM 2 GiB.
+Các cửa sổ Home là surface native có thể focus, kéo và đóng; Files là workspace
+FAT/USB read-only thật trong guest. Bản chụp này dùng image rỗng nên trạng thái
+model được hiển thị là chưa nạp, không dùng dữ liệu mẫu.
 
-| Home | AI Chat |
+| Home workspace | Launcher |
 | --- | --- |
-| ![Home](docs/screenshots/home.png) | ![AI Chat](docs/screenshots/chat.png) |
-| **Model Manager** | **Network** |
-| ![Model Manager](docs/screenshots/models.png) | ![Network](docs/screenshots/network.png) |
-| **System Settings** | **Terminal** |
-| ![System Settings](docs/screenshots/settings.png) | ![Terminal](docs/screenshots/terminal.png) |
-| **AI API** | **About** |
-| ![AI API](docs/screenshots/ai-api.png) | ![About](docs/screenshots/about.png) |
+| ![Home workspace](docs/screenshots/home.png) | ![Native launcher](docs/screenshots/launcher.png) |
+| **AI Chat** | **Files** |
+| ![AI Chat](docs/screenshots/chat.png) | ![Files workspace](docs/screenshots/files.png) |
+| **Terminal** | **AI API** |
+| ![Terminal](docs/screenshots/terminal.png) | ![AI API](docs/screenshots/ai-api.png) |
+
+Các ảnh này được tạo lại bằng `tests/uefi_vm_test.py --empty --cores 4
+--gui-screenshots`; không phải mockup thiết kế. Các trang Model Manager,
+Network, System Settings và About vẫn có trong source và sẽ được chụp lại khi
+workflow tương ứng được kiểm thử trên nhánh này.
 
 Giao diện hỗ trợ bàn phím và chuột PS/2 thử nghiệm. Chọn mục bằng phím mũi tên hoặc chuột; `Esc` trở về Home, `T` mở Terminal và lệnh `exit` trở lại giao diện. Một số tab chỉ mô tả chức năng chưa có. Model Store, nhập đầy đủ Unicode, USB HID và lưu lịch sử chat chưa hoàn thiện.
 
@@ -42,7 +49,7 @@ Ví dụ cho Debian/Ubuntu x86-64. Các lệnh build dùng GCC/binutils x86; tr�
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y gcc binutils clang lld make python3 python3-numpy qemu-system-x86 ovmf
+sudo apt-get install -y gcc binutils clang lld make python3 python3-numpy python3-pil qemu-system-x86 ovmf
 
 make all uefi gguf-chat-test
 make usb-image
@@ -98,3 +105,42 @@ make gguf-q4k-bench
 ## Kiến trúc và trạng thái phát triển
 
 Xem [kiến trúc hiện tại](docs/architecture/SYSTEM_ARCHITECTURE.md), [ma trận chức năng](docs/roadmap/FEATURE_MATRIX.md), [lộ trình](docs/roadmap/MASTER_ROADMAP.md) và [trạng thái phiên phát triển](PROJECT_STATE.md). Các kết quả QEMU không thay thế kiểm thử phần cứng thật.
+
+### Experimental local document workspace (QEMU)
+
+Open Files with `F`, then press `D` to mount a dedicated GPT/FAT32 primary
+slave ATA disk containing a `DOCS` directory, in QEMU TCG only. Enter opens a
+folder or TXT/MD/LOG preview; Backspace navigates back, `/` filters, `R`
+refreshes and `U` returns to the boot snapshot. No writes or AI ingestion.
+Run `python3 tests/files_workspace_test.py` after `make uefi` to exercise the
+real guest with a disposable data disk. This is not physical USB support.
+
+The read-only document workspace supports validated FAT long filenames,
+including precomposed Vietnamese. Names are limited to 255 UTF-8 bytes per
+component; short aliases remain usable. Unicode case folding and normalization
+are not yet supported. No LFN creation or modification is available.
+
+In the local document workspace, use `P`/`N` or the page buttons to move
+between document chunks, Up/Down to scroll and Esc to return. UTF-8 text is
+validated; the byte range shows progress. The existing FAT chain budget
+still limits document size. Editing and writes remain unavailable.
+
+An experimental transactional AICore text workspace disk can be created
+with `python3 tools/workspace_disk.py new-workspace.img`. The command refuses
+existing paths. The dedicated format is not FAT or a system disk; its initial
+limits are eight records, 63 ASCII filename characters and 1975 ASCII text
+bytes per record. Run `make workspace-test` for fault-injection coverage.
+
+Open Files (`F`) then `W` in QEMU TCG with a dedicated ACWORK1 disk as
+primary slave. Use N to create, Tab to change name/body, Left/Right to move
+within text, Ctrl+S to persist, Enter to edit, R to rename, C to copy, D to
+trash, T to switch the trash view, Enter to restore and D in trash to purge
+(with confirmation). Escape twice discards drafts. FAT remains read-only.
+`python3 tests/writable_workspace_vm_test.py` exercises a real guest and
+checks the persisted bank bytes after reboot. No physical writes enabled.
+
+The experimental writable workspace supports UTF-8 names and contents.
+Toggle basic Vietnamese Telex with Ctrl+Space or the EN/VI button while
+editing, use Tab to switch name/body, and Ctrl+S to persist. Limits remain
+63 UTF-8 filename bytes and 1975 document bytes; exact non-ASCII comparison,
+no complete IME or Unicode normalization, no physical disk writes.

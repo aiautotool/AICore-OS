@@ -17,7 +17,7 @@ try:
             c.request(method,path,body=None if payload is None else json.dumps(payload),headers={'Content-Type':'application/json'})
             r=c.getresponse(); data=json.loads(r.read());assert r.status==expected,(path,r.status,data);print(f'{method} {path} -> {r.status} {json.dumps(data)}');return data
         finally:c.close()
-    assert request('GET','/health')['qwen_loaded'] is True
+    health=request('GET','/health');assert health['qwen_loaded'] is True and health['selftests'],health
     m=request('GET','/system/memory');assert m['pmm_ready'] and m['allocated_bytes']>0 and m['free_bytes']>0 and m['usable_bytes']==m['reserved_bytes']+m['allocated_bytes']+m['free_bytes'],m
     print('PASS native PMM metrics',m)
     assert len(request('GET','/v1/models')['data'])==2

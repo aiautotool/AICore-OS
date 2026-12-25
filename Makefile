@@ -41,13 +41,41 @@ build/vmm.o: kernel/memory/vmm.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/heap.o: kernel/memory/heap.c kernel/memory/vmm.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-PLATFORM_OBJ = build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
+PLATFORM_OBJ = build/agent_broker.o build/ai_provider.o build/desktop_agent.o build/graphics_compositor.o build/desktop_shell.o build/desktop_window.o build/graphics_surface.o build/pci_reservation.o build/pci_config.o build/pci_resource.o build/hid_boot.o build/wifi.o build/gop.o build/interrupt.o build/interrupt_asm.o build/discovery.o build/pci.o build/vfs.o build/storage.o build/workspace.o build/ata.o build/virtio_blk.o build/nvme.o build/ethernet.o build/rtl8139.o build/tcp.o build/udp.o build/netconfig.o
 BIOS_PLATFORM_OBJ = $(filter-out build/gop.o,$(PLATFORM_OBJ)) build/gop_stub.o
-build/desktop_window.o: desktop/window_manager/window.c desktop/window_manager/window.h | build
+build/ai_provider.o: ai/provider/provider.c ai/provider/provider.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
+ai-provider-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iai/provider tests/ai_provider_test.c ai/provider/provider.c -o build/ai-provider-test
+	./build/ai-provider-test
+build/agent_broker.o: desktop/agent/broker.c desktop/agent/broker.h desktop/agent/agent.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+agent-broker-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/agent_broker_test.c desktop/agent/broker.c desktop/agent/agent.c -o build/agent-broker-test
+	./build/agent-broker-test
+build/desktop_agent.o: desktop/agent/agent.c desktop/agent/agent.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+desktop-agent-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/desktop_agent_test.c desktop/agent/agent.c -o build/desktop-agent-test
+	./build/desktop-agent-test
+build/desktop_shell.o: desktop/shell/shell.c desktop/shell/shell.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+desktop-shell-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/shell tests/desktop_shell_test.c desktop/shell/shell.c -o build/desktop-shell-test
+	./build/desktop-shell-test
+build/desktop_window.o: desktop/window_manager/window.c desktop/window_manager/window.h desktop/ui/widgets.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+desktop-widgets-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/ui tests/desktop_widgets_test.c -o build/desktop-widgets-test
+	./build/desktop-widgets-test
 desktop-windows-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Idesktop/window_manager tests/desktop_windows_test.c desktop/window_manager/window.c -o build/desktop-windows-test
 	./build/desktop-windows-test
+build/graphics_compositor.o: graphics/renderer/compositor.c graphics/renderer/compositor.h graphics/renderer/surface.h | build
+	$(CC) $(CFLAGS) -Os -c $< -o $@
+graphics-compositor-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Igraphics/renderer tests/graphics_compositor_test.c graphics/renderer/compositor.c graphics/renderer/surface.c -o build/graphics-compositor-test
+	./build/graphics-compositor-test
 build/graphics_surface.o: graphics/renderer/surface.c graphics/renderer/surface.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 graphics-surface-test: | build
@@ -79,7 +107,9 @@ build/nvme.o: drivers/storage/nvme.c fs/storage.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/virtio_blk.o: drivers/storage/virtio_blk.c fs/vfs.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
-build/ata.o: drivers/storage/ata.c fs/vfs.h | build
+build/workspace.o: fs/workspace.c fs/workspace.h fs/vfs.h | build
+	$(CC) $(CFLAGS) -c $< -o $@
+build/ata.o: drivers/storage/ata.c fs/vfs.h fs/workspace.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
 build/ethernet.o: net/ethernet.c net/ethernet.h | build
 	$(CC) $(CFLAGS) -Os -c $< -o $@
@@ -177,6 +207,40 @@ vmm-test: | build
 platform-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/platform_test.c drivers/firmware/discovery.c fs/vfs.c net/ethernet.c -o build/platform-test
 	./build/platform-test
+
+.PHONY: platform-linux-test linux-target platform-native-compile dual-platform-test task-engine-test agent-engine-test tool-router-test
+platform-linux-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iplatform tests/platform_abstraction_test.c platform/linux.c -o build/platform-linux-test
+	./build/platform-linux-test
+
+linux-target: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Iplatform platform/linux_main.c platform/linux.c -o build/aicore-linux
+	./build/aicore-linux
+
+platform-native-compile: | build
+	$(NATIVE_CC) $(NATIVE_CFLAGS) -Iplatform -c platform/native.c -o build/platform-native.o
+
+dual-platform-test: platform-linux-test platform-native-compile
+	@echo "PASS dual platform targets (Linux runtime + Native freestanding adapter)"
+
+task-engine-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/task_engine_test.c desktop/agent/task_engine.c -o build/task-engine-test
+	./build/task-engine-test
+
+agent-engine-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent tests/agent_engine_integration_test.c desktop/agent/engine.c desktop/agent/tool_registry.c -o build/agent-engine-test
+	./build/agent-engine-test
+
+tool-router-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idesktop/agent -Iai/provider tests/tool_router_test.c desktop/agent/tool_registry.c ai/provider/router.c ai/provider/provider.c -o build/tool-router-test
+	./build/tool-router-test
+
+NATIVE_CC ?= $(CC)
+NATIVE_CFLAGS ?= -ffreestanding -m64 -mno-red-zone
+ifeq ($(shell uname -m),arm64)
+NATIVE_CC := clang
+NATIVE_CFLAGS := --target=x86_64-unknown-elf -ffreestanding -m64 -mno-red-zone
+endif
 uefi: build/uefi/kernel.elf
 	$(MAKE) -C boot/uefi
 
@@ -192,6 +256,10 @@ physical-test: | build
 	$(CC) -O2 -std=c11 -Wall -Wextra $(INCLUDES) tests/physical_test.c kernel/memory/physical.c kernel/memory/pmm.c drivers/firmware/discovery.c -o build/physical-test
 	./build/physical-test
 
+.PHONY: workspace-test
+workspace-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/workspace_test.c fs/workspace.c desktop/agent/agent.c -o build/workspace-test
+	./build/workspace-test
 .PHONY: storage-test
 storage-test: | build
 	$(CC) -std=c11 -O2 -Wall -Wextra $(INCLUDES) tests/storage_test.c fs/storage.c -o build/storage-test
@@ -236,8 +304,19 @@ usb-image-with-model: uefi
 	$(if $(MODEL),:,python3 tools/default_model.py)
 	python3 tools/uefi_usb.py --efi build/uefi/BOOTX64.EFI --kernel build/uefi/kernel.elf --output "$(USB_IMAGE)" --model "$(if $(MODEL),$(MODEL),$(DEFAULT_MODEL))"
 
-build/gop.o: drivers/console/gop.c graphics/renderer/surface.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
-	$(CC) $(CFLAGS) -Inet/wifi -Os -c $< -o $@
+FONT_PYTHON ?= python3
+build/inter_vietnamese.h: tools/vietnamese_font.py assets/fonts/Inter.ttf | build
+	$(FONT_PYTHON) tools/vietnamese_font.py assets/fonts/Inter.ttf $@
+.PHONY: uefi-catalog-test
+uefi-catalog-test: | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Ikernel/memory tests/uefi_catalog_test.c -o build/uefi-catalog-test
+	./build/uefi-catalog-test
+.PHONY: desktop-font-test
+desktop-font-test: build/inter_vietnamese.h
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/console -Ibuild tests/desktop_font_test.c -o build/desktop-font-test
+	./build/desktop-font-test
+build/gop.o: drivers/console/gop.c fs/workspace.h desktop/files/writable.h desktop/files/text_edit.h desktop/files/browser.h fs/storage.h kernel/memory/uefi_catalog.h drivers/console/text_font.h build/inter_vietnamese.h ai/provider/provider.h desktop/agent/broker.h desktop/agent/agent.h desktop/shell/shell.h desktop/theme/theme.h desktop/ui/widgets.h desktop/window_manager/window.h graphics/renderer/surface.h graphics/renderer/compositor.h drivers/firmware/discovery.h drivers/console/inter_font.h drivers/console/wallpaper.h net/wifi/wifi.h kernel/memory/uefi_boot.h | build
+	$(CC) $(CFLAGS) -Inet/wifi -Ibuild -Os -c $< -o $@
 
 build/kernel.o build/rest.o build/physical.o build/heap.o build/pci.o build/interrupt.o build/smp.o: kernel/memory/uefi_boot.h
 

@@ -1,6 +1,10 @@
 # System architecture and gaps
 
-Baseline: `6bbbe2f` on `v1.3-hardware-foundation`; reviewed 2026-12-02. This document distinguishes the current prototype from its intended architecture. `ARCHITECTURE.md` is a historical v0.7 layout document and contains superseded status claims.
+Baseline: `ade/window-controls-2.0` (`f8d077d`); reviewed 2026-12-03. This document distinguishes the current prototype from its intended architecture. `ARCHITECTURE.md` is a historical v0.7 layout document and contains superseded status claims.
+
+## Dual-platform boundary
+
+`platform/platform.h` is the common ABI-level contract for runtime identity, monotonic time and memory availability. `platform/linux.c` implements the contract with POSIX and Linux procfs; `platform/native.c` implements it without host files, using the existing freestanding firmware/TSC path. `platform/linux_main.c` is a hosted Linux smoke target, while the Native object is compiled with freestanding x86 flags and is available for the existing UEFI kernel integration. This boundary is deliberately small so platform-dependent code does not leak into the future Agent Core. It does not yet provide process isolation, GPU access, Wi-Fi, or a userspace service ABI.
 
 ## Current execution path
 

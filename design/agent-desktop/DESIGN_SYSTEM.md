@@ -1,0 +1,2 @@
+# Design system
+Background #0B1020; surface #11182C; elevated #171E35; interactive #202943; primary #8B5CF6; secondary #3B82F6; highlight #22D3EE; text #F1F5F9; muted #94A3B8; border #334155. Inter or native fallback with Vietnamese glyphs; monospace for technical data. Spacing 4/8/12/16/20/24/32/48; radius 8/12/14/20. Navy purple blue gradient wave wallpaper; restrained glass-inspired surfaces, subtle borders, centered dock, compact top bar, consistent icons. Use prototype as visual reference; replace Unicode placeholder icons with consistent native vector icons.

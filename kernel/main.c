@@ -71,7 +71,7 @@ static void ps2_mouse_byte(unsigned char b){
 }
 /* Poll translated PS/2 set-1 input; firmware must have enabled controller. */
 static char keyboard_poll(void){
- static unsigned shift, extended, caps, pause_bytes, caps_down;
+ static unsigned shift, extended, caps, pause_bytes, caps_down, ctrl;
  unsigned char status=inb(0x64);
  if(status==0xff||!(status&1))return 0;
  unsigned char k=inb(0x60);
@@ -80,7 +80,12 @@ static char keyboard_poll(void){
  if(pause_bytes){--pause_bytes;return 0;}
  if(k==0xe1){pause_bytes=5;extended=0;return 0;}
  if(k==0xe0){extended=1;return 0;}
- if(extended){extended=0;if(k==0x48)return 1;if(k==0x50)return 2;return 0;}
+ if(extended){extended=0;if(k==0x1d){ctrl|=2;return 0;}if(k==0x9d){ctrl&=~2u;return 0;}if(k==0x48)return 1;if(k==0x50)return 2;if(k==0x4b)return 3;if(k==0x4d)return 4;return 0;}
+ if(k==0x1d){ctrl|=1;return 0;}if(k==0x9d){ctrl&=~1u;return 0;}
+ if(ctrl&&k==0x25)return 11;
+ if(ctrl&&k==0x22)return 7;
+ if(ctrl&&k==0x1f)return 19;
+ if(ctrl&&k==0x39)return 20;
  if(k==0x2a){shift|=1;return 0;} if(k==0x36){shift|=2;return 0;}
  if(k==0xaa){shift&=~1u;return 0;} if(k==0xb6){shift&=~2u;return 0;}
  if(k==0x3a){if(!caps_down)caps^=1;caps_down=1;return 0;}
@@ -229,7 +234,7 @@ nic_init(&memory);
 #ifndef __aarch64__
 if(uefi_boot){print(boot_ok?"UEFI kernel handoff and selftests: PASS\n":"UEFI kernel selftests: FAIL\n");if(!nic_ready())print("LAN disabled or no supported NIC; COM1 diagnostic only.\n");}
 #endif
-if(nic_ready()){print("Native TCP HTTP ready on guest port 8080\nIP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
+if(nic_ready()){print(rest_network_enabled()?"Native TCP HTTP ready on guest port 8080\n":"Native TCP HTTP transport ready on guest port 8080\n");print(rest_network_enabled()?"Development HTTP enabled (unauthenticated)\n":"Development HTTP disabled by local policy\n");print("IP: ");for(unsigned i=0;i<4;i++){if(i)put('.');putnum(net_ip[i]);}put('\n');}
 #ifndef __aarch64__
 if(uefi_boot){extern void gop_dashboard(int,int,int);extern void gop_mouse(int,int,unsigned);gop_dashboard(boot_ok,live_cap!=0,nic_ready());if(ps2_mouse_init())gop_mouse(0,0,0);}
 if(!uefi_boot)
@@ -243,7 +248,7 @@ char b[1024];for(;;){print("ai> ");line(b,sizeof b);char *p=b,*cmd=word(&p);if(!
 #ifndef __aarch64__
 if(eq(cmd,"exit")&&uefi_boot){extern void gop_dashboard(int,int,int);extern void gop_mouse(int,int,unsigned);gop_dashboard(boot_ok,live_cap!=0,nic_ready());gop_mouse(0,0,0);continue;}
 #endif
-if(eq(cmd,"help"))print("help | exit | model | load | unload | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | chat TEXT | mem | hardware | restreset | halt\n");else if(eq(cmd,"model")){print("Model: ");print(rest_model_format());print(" / ");print(rest_model_arch());print("\nChat ready: ");print(rest_chat_ready()?"yes\n":"no\n");}else if(eq(cmd,"load")){print(rest_model_reload()?"Model loaded\n":"No reloadable model or allocation failed\n");}else if(eq(cmd,"unload")){print(rest_model_unload()?"Model unloaded\n":"No unloadable model or allocation failed\n");}else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"chat")){char *answer=rest_chat_text;unsigned input,output;int stop;if(rest_chat(p,REST_CHAT_MAX_TOKENS,answer,REST_CHAT_TEXT_CAP,&input,&output,&stop)){print("AI: ");print(answer);put('\n');}else print("Chat unavailable or prompt/context invalid.\n");}else if(eq(cmd,"mem")){PmmStats m=rest_memory_stats();print("Free KiB: ");putnum(m.free/1024);print(" Allocated KiB: ");putnum(m.allocated/1024);print(" Reserved KiB: ");putnum(m.reserved/1024);put('\n');}else if(eq(cmd,"hardware")){HardwareInfo h=hardware_info();print("PCI devices: ");putnum(h.pci_devices);print(" ACPI tables: ");putnum(h.acpi_tables);print(" FDT nodes: ");putnum(h.fdt_nodes);print(" NIC: ");putnum(nic_ready());put('\n');}else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile(ARCH_HALT);}else print("Unknown command.\n");}}
+if(eq(cmd,"help"))print("help | exit | model | load | unload | status | vocab | gen [tokens] | test | qtest | qwtest | qload CONTEXT | qrun N TOKEN_ID... | chat TEXT | mem | hardware | httpdev enable/disable | restreset | halt\n");else if(eq(cmd,"model")){print("Model: ");print(rest_model_format());print(" / ");print(rest_model_arch());print("\nChat ready: ");print(rest_chat_ready()?"yes\n":"no\n");}else if(eq(cmd,"load")){print(rest_model_reload()?"Model loaded\n":"No reloadable model or allocation failed\n");}else if(eq(cmd,"unload")){print(rest_model_unload()?"Model unloaded\n":"No unloadable model or allocation failed\n");}else if(eq(cmd,"status")){print("64-bit long mode; AI workers: ");putnum(pool_count());put('\n');}else if(eq(cmd,"vocab")){for(unsigned i=2;i<V;i++){print(vocab[i]);put(' ');}put('\n');}else if(eq(cmd,"gen"))generate(p);else if(eq(cmd,"test"))print(ai_selftest()?"PASS\n":"FAIL\n");else if(eq(cmd,"qtest"))print(q8_selftest(active_dot)?"PASS\n":"FAIL\n");else if(eq(cmd,"qwtest"))print(qw_test()?"PASS\n":"FAIL\n");else if(eq(cmd,"qload"))load_qwen(p);else if(eq(cmd,"qrun"))run_qwen(p);else if(eq(cmd,"chat")){char *answer=rest_chat_text;unsigned input,output;int stop;if(rest_chat(p,REST_CHAT_MAX_TOKENS,answer,REST_CHAT_TEXT_CAP,&input,&output,&stop)){print("AI: ");print(answer);put('\n');}else print("Chat unavailable or prompt/context invalid.\n");}else if(eq(cmd,"mem")){PmmStats m=rest_memory_stats();print("Free KiB: ");putnum(m.free/1024);print(" Allocated KiB: ");putnum(m.allocated/1024);print(" Reserved KiB: ");putnum(m.reserved/1024);put('\n');}else if(eq(cmd,"hardware")){HardwareInfo h=hardware_info();print("PCI devices: ");putnum(h.pci_devices);print(" ACPI tables: ");putnum(h.acpi_tables);print(" FDT nodes: ");putnum(h.fdt_nodes);print(" NIC: ");putnum(nic_ready());put('\n');}else if(eq(cmd,"httpdev")){if(eq(p,"enable")){rest_network_set_enabled(1);print("Development HTTP enabled; unauthenticated, isolated LAN only.\n");}else if(eq(p,"disable")){rest_network_set_enabled(0);print("Development HTTP disabled.\n");}else print(rest_network_enabled()?"Development HTTP enabled.\n":"Development HTTP disabled.\n");}else if(eq(cmd,"restreset")){rest_reset();print("REST parser reset.\n");}else if(eq(cmd,"halt")){print("Halted.\n");for(;;)__asm__ volatile(ARCH_HALT);}else print("Unknown command.\n");}}
 
 static uint64_t ticks(void){
 #ifdef __aarch64__

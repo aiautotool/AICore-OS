@@ -40,10 +40,10 @@ with tempfile.TemporaryDirectory() as td:
   # No NIC or user-mode network backend in offline acceptance.
   i=cmd.index('-netdev');del cmd[i:i+4];cmd.extend(['-nic','none'])
  with log.open('wb') as f:
-  proc=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)
+  proc=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=f,stderr=subprocess.STDOUT)
   try:
    deadline=time.monotonic()+120
-   while ('UEFI kernel handoff and selftests: PASS' if empty else 'Native TCP HTTP ready') not in log.read_text(errors='replace'):
+   while ('UEFI kernel handoff and selftests: PASS' if empty else 'Native TCP HTTP transport ready') not in log.read_text(errors='replace'):
     if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('UEFI USB boot timeout')
     time.sleep(.2)
    if a.gui_screenshots:
@@ -111,12 +111,130 @@ with tempfile.TemporaryDirectory() as td:
     assert all(p.is_file() for p in (home,chatshot,terminal,returned))
     assert home.read_bytes()!=chatshot.read_bytes() and terminal.read_bytes()!=returned.read_bytes()
     print('PASS GUI changed after keyboard navigation and terminal exit; screenshots require visual inspection')
+    hmp('sendkey esc');time.sleep(2)
+    hmp('sendkey ctrl-k');time.sleep(2)
+    search=(ROOT/'build/uefi-gui-search.ppm').resolve();hmp('screendump '+str(search))
+    for key in ('f','i','l','e','s'):hmp('sendkey '+key)
+    filtered=(ROOT/'build/uefi-gui-search-files.ppm').resolve();hmp('screendump '+str(filtered))
+    assert search.read_bytes()!=filtered.read_bytes(),'search did not filter'
+    hmp('sendkey ret');time.sleep(2)
+    files=(ROOT/'build/uefi-gui-search-open-files.ppm').resolve();hmp('screendump '+str(files))
+    assert filtered.read_bytes()!=files.read_bytes(),'search result did not open'
+    # Compare the result with the existing direct Files shortcut below the
+    # volatile top status bar. The same read-only page must actually open.
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey f');time.sleep(2)
+    direct=(ROOT/'build/uefi-gui-direct-files.ppm').resolve();hmp('screendump '+str(direct))
+    fw,fh,fp=ppm(files);dw,dh,dp=ppm(direct)
+    assert (fw,fh)==(dw,dh) and fp[54*fw*3:]==dp[54*dw*3:], 'search did not navigate to the Files page'
+    print('PASS Ctrl+K search, filtering and direct Files route parity')
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey q');time.sleep(1)
+    quick=(ROOT/'build/uefi-gui-quick-settings.ppm').resolve();hmp('screendump '+str(quick))
+    hmp('sendkey ret');time.sleep(1)
+    dimmed=(ROOT/'build/uefi-gui-quick-dimmed.ppm').resolve();hmp('screendump '+str(dimmed))
+    qw,qh,qp=ppm(quick);mw,mh,mp=ppm(dimmed)
+    # A bottom-left wallpaper pixel is outside the overlay, rail and dock.
+    assert (qw,qh)==(mw,mh) and pixel(quick,5,qh-8)!=pixel(dimmed,5,qh-8),'quick settings did not change wallpaper'
+    hmp('sendkey ret');hmp('sendkey esc')
+    print('PASS Quick Settings keyboard activation changes real wallpaper')
+    # New sessions deny all agent scopes until explicitly granted.
+    hmp('sendkey ctrl-g');time.sleep(1)
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1);hmp('sendkey ret');time.sleep(1)
+    initial_denied=(ROOT/'build/uefi-gui-assistant-default-denied.ppm').resolve();hmp('screendump '+str(initial_denied))
+    iw,ih,ip=ppm(initial_denied);assert (iw,ih)==(dw,dh) and ip[54*iw*3:]!=dp[54*dw*3:],'default scope allowed Files'
+    hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(1)
+    hmp('sendkey f');time.sleep(1);hmp('sendkey w');time.sleep(1)
+    hmp('sendkey esc');time.sleep(1)
+    hmp('sendkey ctrl-g');time.sleep(1)
+    assistant=(ROOT/'build/uefi-gui-assistant.ppm').resolve();hmp('screendump '+str(assistant))
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1)
+    preview=(ROOT/'build/uefi-gui-assistant-preview.ppm').resolve();hmp('screendump '+str(preview))
+    assert assistant.read_bytes()!=preview.read_bytes(),'assistant preview did not change'
+    hmp('sendkey ret');time.sleep(2)
+    opened=(ROOT/'build/uefi-gui-assistant-files.ppm').resolve();hmp('screendump '+str(opened))
+    aw,ah,ap=ppm(opened);assert (aw,ah)==(dw,dh) and ap[54*aw*3:]==dp[54*dw*3:],'assistant did not open Files after confirmation'
+    print('PASS assistant typed request, preview, confirmation and Files route parity')
+    # Exercise the actual PS/2 -> Telex -> UTF-8 renderer -> broker path.
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey ctrl-g');time.sleep(1)
+    hmp('sendkey tab');time.sleep(.5)
+    for key in ('m','o','w','r','spc','t','e','e','p','j'):hmp('sendkey '+key);time.sleep(.15)
+    vn_input=(ROOT/'build/uefi-gui-assistant-vietnamese.ppm').resolve();hmp('screendump '+str(vn_input))
+    hmp('sendkey ret');time.sleep(1)
+    vn_preview=(ROOT/'build/uefi-gui-assistant-vietnamese-preview.ppm').resolve();hmp('screendump '+str(vn_preview))
+    assert vn_input.read_bytes()!=vn_preview.read_bytes(),'Vietnamese preview did not change'
+    hmp('sendkey ret');time.sleep(2)
+    vn_files=(ROOT/'build/uefi-gui-assistant-vietnamese-files.ppm').resolve();hmp('screendump '+str(vn_files))
+    vw,vh,vp=ppm(vn_files);assert (vw,vh)==(dw,dh) and vp[54*vw*3:]==dp[54*dw*3:],'Telex request failed to open Files'
+    print('PASS PS/2 Telex Vietnamese request and confirmed Files route parity')
+    # Restore ASCII mode before the following permission tests.
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey ctrl-g');time.sleep(1)
+    hmp('sendkey tab');time.sleep(.5);hmp('sendkey esc');time.sleep(1)
+    hmp('sendkey f');time.sleep(1)
+    hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(2)
+    privacy=(ROOT/'build/uefi-gui-ai-privacy.ppm').resolve();hmp('screendump '+str(privacy))
+    hmp('sendkey 1');time.sleep(1)
+    display=(ROOT/'build/uefi-gui-display-settings.ppm').resolve();hmp('screendump '+str(display))
+    assert privacy.read_bytes()!=display.read_bytes(),'privacy tab did not change framebuffer'
+    print('PASS AI Privacy settings tab navigation')
+    hmp('sendkey 5');time.sleep(1);hmp('sendkey f');time.sleep(1)
+    hmp('sendkey ctrl-g');time.sleep(1)
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1);hmp('sendkey ret');time.sleep(1)
+    rejected=(ROOT/'build/uefi-gui-assistant-denied.ppm').resolve();hmp('screendump '+str(rejected))
+    rw,rh,rp=ppm(rejected);assert (rw,rh)==(dw,dh) and rp[54*rw*3:]!=dp[54*dw*3:],'revoked Files scope still opened Files'
+    hmp('sendkey esc');hmp('sendkey 5');hmp('sendkey 5');time.sleep(1);hmp('sendkey f');time.sleep(1)
+    hmp('sendkey ctrl-g');time.sleep(1)
+    for key in ('o','p','e','n','spc','f','i','l','e','s'):hmp('sendkey '+key)
+    hmp('sendkey ret');time.sleep(1);hmp('sendkey ret');time.sleep(2)
+    allowed=(ROOT/'build/uefi-gui-assistant-allowed.ppm').resolve();hmp('screendump '+str(allowed))
+    rw,rh,rp=ppm(allowed);assert (rw,rh)==(dw,dh) and rp[54*rw*3:]==dp[54*dw*3:],'restored Files scope did not open Files'
+    print('PASS assistant scope revoke and restore interaction')
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey ctrl-g');time.sleep(1)
+    for char in 'normal wallpaper and open files':
+     hmp('sendkey '+('spc' if char==' ' else char));time.sleep(.12)
+    hmp('sendkey ret');time.sleep(1)
+    workflow_preview=(ROOT/'build/uefi-gui-workflow-preview.ppm').resolve();hmp('screendump '+str(workflow_preview))
+    hmp('sendkey ret');time.sleep(1)
+    workflow_step=(ROOT/'build/uefi-gui-workflow-step1.ppm').resolve();hmp('screendump '+str(workflow_step))
+    ww,wh,wp=ppm(workflow_step)
+    assert (ww,wh)==(dw,dh) and wp[54*ww*3:]!=dp[54*dw*3:],'workflow skipped step confirmation'
+    assert workflow_preview.read_bytes()!=workflow_step.read_bytes(),'workflow did not advance'
+    hmp('sendkey ret');time.sleep(2)
+    workflow_done=(ROOT/'build/uefi-gui-workflow-files.ppm').resolve();hmp('screendump '+str(workflow_done))
+    ww,wh,wp=ppm(workflow_done);assert (ww,wh)==(dw,dh) and wp[54*ww*3:]==dp[54*dw*3:],'workflow failed to open Files'
+    print('PASS native two-step workflow with separate confirmations')
+    hmp('sendkey slash');time.sleep(1)
+    for char in 'kernel':hmp('sendkey '+char);time.sleep(.15)
+    kernel_filter=(ROOT/'build/uefi-gui-files-kernel-filter.ppm').resolve();hmp('screendump '+str(kernel_filter))
+    hmp('sendkey esc');time.sleep(1);hmp('sendkey slash');time.sleep(1)
+    for char in 'notpresent':hmp('sendkey '+char);time.sleep(.15)
+    empty_filter=(ROOT/'build/uefi-gui-files-empty-filter.ppm').resolve();hmp('screendump '+str(empty_filter))
+    kw,kh,kp=ppm(kernel_filter);ew,eh,ep=ppm(empty_filter)
+    assert (kw,kh)==(ew,eh) and kh>270
+    # Compare the result rows, excluding the query field and result count.
+    assert kp[232*kw*3:266*kw*3]!=ep[232*ew*3:266*ew*3],'file search result row did not change'
+    print('PASS boot catalog search interaction (result row change)')
    if empty:
     serial=log.read_text(errors='replace')
     assert 'No model: continuing to kernel' in serial and f'AI workers: {a.cores}' in serial,serial
     if a.cores>1:assert 'AI topology: ACPI MADT (QEMU)' in serial,serial
     print(f'PASS model-free offline UEFI USB boot with {a.cores} worker(s)'+(' and sparse APIC IDs' if a.sparse_apic else ''))
     sys.exit(0)
+   # Default consumer boot denies remote HTTP before parsing any route.
+   def denied():
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+    try:
+     c.request('GET','/health');resp=c.getresponse();body=resp.read()
+     assert resp.status==403 and b'disabled' in body,(resp.status,body)
+    finally:c.close()
+   denied()
+   time.sleep(.5)
+   proc.stdin.write(b'httpdev enable\r');proc.stdin.flush()
+   deadline=time.monotonic()+15
+   while 'Development HTTP enabled; unauthenticated' not in log.read_text(errors='replace'):
+    if proc.poll() is not None or time.monotonic()>deadline:raise RuntimeError('console opt-in timeout')
+    time.sleep(.2)
    h,_,_=request(port,'/health',timeout=20);assert h['selftests'] and h['chat_ready'] and h['workers']==a.cores,h
    if a.cores>1:assert 'AI topology: ACPI MADT (QEMU)' in log.read_text(errors='replace')
    m,_,_=request(port,'/system/memory');assert m['memory_source']=='uefi' and m['pmm_ready'] and m['vmm_ready'],m
@@ -163,6 +281,9 @@ with tempfile.TemporaryDirectory() as td:
    time.sleep(.5)
    again,_,_=request(port,'/v1/chat/completions',msg,timeout=30);assert again['choices'][0]['message']['content']=='AAAA',again
    print('PASS unload, reload and repeat inference from the same UEFI model')
+   proc.stdin.write(b'httpdev disable\r');proc.stdin.flush();time.sleep(1)
+   denied()
+   print('PASS UEFI inbound HTTP default deny, explicit console opt-in and revocation')
    print(f'PASS actual OVMF USB boot, {a.cores} worker(s), DHCP, UEFI PMM/VMM, GGUF text chat and SSE')
    if a.gui_screenshots:
     # The QEMU-only power control requires a second click to confirm.

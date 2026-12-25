@@ -1,0 +1,2 @@
+# Native mapping
+Inspect existing graphics architecture first. Map CSS tokens to native theme constants; layout grid to measured rectangles; cards/buttons to reusable clipped surfaces; SVG waves to procedural paths or cached bitmap; DOM events to native input dispatch; app state to window/app controllers. Separate planner from typed broker; UI subscribes to actual service results. Use bounded buffers, UTF-8-safe text editing, damage tracking and resolution-aware layout. Avoid adding a browser runtime. Keep kernel functionality intact.
